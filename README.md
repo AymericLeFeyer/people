@@ -5,9 +5,13 @@ Suivi de tes contacts : qui tu n'as pas vu depuis longtemps, anniversaires, cade
 ## Lancer
 
 ```bash
-npm start            # http://localhost:3000   (Node ≥ 24, après `npm install`)
+npm install
+npm run build        # compile l'interface dans dist/
+npm start            # http://localhost:3000   (Node ≥ 24)
 npm run demo         # même chose avec des données fictives, sur http://localhost:3100
 ```
+
+Pour travailler sur l'interface (React + Vite, dans `web/`), lance le serveur (`npm run dev`) et, à côté, `npm run dev:web` : l'interface se recharge à chaque modification, sur http://localhost:5173, et appelle l'API du port 3000.
 
 Les données sont dans `data/` (SQLite + photos) : copie ce dossier pour sauvegarder.
 
@@ -50,7 +54,11 @@ Il faut créer ton propre client OAuth (gratuit) : les étapes sont détaillées
 ## Tests
 
 ```bash
-npm test
+npm run typecheck    # serveur, tests et interface
+npm test             # API, logique et migrations (npm run coverage : avec le seuil de couverture)
+npm run build && npm run e2e   # parcours dans un vrai navigateur
 ```
 
-Les tests lancent le vrai serveur dans un dossier temporaire et passent par l'API HTTP (voir `docs/adr/0004-tests-api-boite-noire.md`) ; la synchro Google est testée avec un faux Google, sans réseau. Les tests marqués `todo` décrivent des bugs connus, pas encore corrigés.
+Les tests d'API lancent le vrai serveur dans un dossier temporaire et passent par HTTP (voir `docs/adr/0004-tests-api-boite-noire.md`) ; la synchro Google est testée avec un faux Google, sans réseau.
+
+Les tests de bout en bout (`e2e/`, Playwright) servent l'interface compilée sur une base vide. Sans navigateur Playwright installé, utilise celui de la machine : `PW_CHANNEL=msedge npm run e2e` (ou `chrome`), sinon `npx playwright install chromium`.

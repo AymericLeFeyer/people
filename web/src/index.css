@@ -1,0 +1,101 @@
+@import 'tailwindcss';
+@import '@fontsource-variable/bricolage-grotesque';
+@import '@fontsource/atkinson-hyperlegible/400.css';
+@import '@fontsource/atkinson-hyperlegible/700.css';
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/*
+  « Carnet à l'encre » : papier gris-bleu, encre bleue, texte graphite.
+  Les couleurs de fête (houx, baie, ocre) ne servent que sur les pages Noël et Anniversaires.
+*/
+:root {
+  --paper: #f3f5f8;
+  --surface: #ffffff;
+  --sunken: #e9edf3;
+  --graphite: #2a2f37;
+  --muted: #667080;
+  --line: #d6dce5;
+  --ink: #2b4593;
+  --ink-soft: #e3e9f7;
+  --ink-fg: #ffffff;
+  --holly: #2f7a4d;
+  --holly-soft: #e2f1e8;
+  --berry: #b8323a;
+  --berry-soft: #f8e3e4;
+  --ochre: #b7791f;
+  --ochre-soft: #f8edd9;
+  --pencil: #9aa4b3;
+  --focus: #2b4593;
+}
+.dark {
+  --paper: #12161d;
+  --surface: #191e27;
+  --sunken: #0e1117;
+  --graphite: #e4e8ef;
+  --muted: #95a0b1;
+  --line: #2a313d;
+  --ink: #8ea8f0;
+  --ink-soft: #1e2a47;
+  --ink-fg: #0e1117;
+  --holly: #6cc391;
+  --holly-soft: #16301f;
+  --berry: #f08a8f;
+  --berry-soft: #3a1a1d;
+  --ochre: #e6b25c;
+  --ochre-soft: #3a2b12;
+  --pencil: #4a5363;
+  --focus: #8ea8f0;
+}
+
+@theme inline {
+  --font-sans: 'Atkinson Hyperlegible', ui-sans-serif, system-ui, sans-serif;
+  --font-display: 'Bricolage Grotesque Variable', 'Atkinson Hyperlegible', ui-sans-serif, sans-serif;
+  --color-paper: var(--paper);
+  --color-surface: var(--surface);
+  --color-sunken: var(--sunken);
+  --color-graphite: var(--graphite);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-ink: var(--ink);
+  --color-ink-soft: var(--ink-soft);
+  --color-ink-fg: var(--ink-fg);
+  --color-holly: var(--holly);
+  --color-holly-soft: var(--holly-soft);
+  --color-berry: var(--berry);
+  --color-berry-soft: var(--berry-soft);
+  --color-ochre: var(--ochre);
+  --color-ochre-soft: var(--ochre-soft);
+  --color-pencil: var(--pencil);
+}
+
+@layer base {
+  html { color-scheme: light; }
+  html.dark { color-scheme: dark; }
+  body {
+    @apply bg-paper text-graphite font-sans antialiased;
+    font-size: 15px;
+    line-height: 1.5;
+  }
+  h1, h2, h3 { @apply font-display; letter-spacing: -0.01em; }
+  :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  a { color: inherit; }
+
+  /* barre de défilement assortie au thème */
+  * { scrollbar-width: thin; scrollbar-color: var(--pencil) transparent; }
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--pencil); border-radius: 10px; border: 3px solid var(--paper); }
+  ::-webkit-scrollbar-thumb:hover { background: var(--muted); }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+  }
+}
+
+/* trait de crayon : léger grain sur les dessins de fond */
+.pencil { filter: url(#pencil-grain); }
+
+@utility capitalize-first {
+  &::first-letter { text-transform: uppercase; }
+}

@@ -1,6 +1,15 @@
 # syntax=docker/dockerfile:1
 
 # Node 24 exécute directement le TypeScript du serveur (suppression des types), sans étape de compilation.
+# Compilation de l'interface (React + Vite) : seul le dossier dist/ en sort.
+FROM node:24-bookworm-slim AS web
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci --ignore-scripts
+COPY web/ ./web/
+COPY shared/ ./shared/
+RUN npm run build
+
 FROM node:24-bookworm-slim AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
@@ -18,7 +27,7 @@ COPY --from=deps /app/node_modules ./node_modules
 COPY package.json ./
 COPY server/ ./server/
 COPY shared/ ./shared/
-COPY public/ ./public/
+COPY --from=web /app/dist/ ./dist/
 
 # Base SQLite, photos et sauvegardes vivent dans un volume : sans ça, chaque redéploiement les effacerait.
 RUN mkdir -p /app/data && chown -R node:node /app/data

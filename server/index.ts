@@ -13,7 +13,8 @@ import './routes/contacts.ts';
 import './routes/gifts.ts';
 import './routes/admin.ts';
 
-const PUBLIC = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
+// Interface compilée par Vite (npm run build) ; STATIC_DIR permet aux tests d'en fournir une autre.
+const STATIC = path.resolve(process.env.STATIC_DIR || path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'dist'));
 
 let authConf: AuthConfig;
 try { authConf = configure({ host: HOST }); } catch (e) { console.error(`\n  ✖ ${(e as Error).message}\n`); process.exit(1); }
@@ -43,19 +44,29 @@ function sameOrigin(req: IncomingMessage): boolean {
   try { return !!PUBLIC_URL && host === new URL(PUBLIC_URL).host; } catch { return false; }
 }
 
-function serveFile(res: ServerResponse, pathname: string) {
-  let file: string, base: string;
-  if (pathname.startsWith('/photos/')) {
-    if (!PHOTO_EXTS.has(path.extname(pathname).slice(1))) throw notFound();
-    base = PHOTO_DIR;
-    file = path.join(PHOTO_DIR, path.basename(pathname));
-  } else {
-    base = PUBLIC;
-    file = path.join(PUBLIC, pathname === '/' ? 'index.html' : path.normalize(pathname).replace(/^(\.\.[/\\])+/, ''));
-  }
-  if (!file.startsWith(base) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) throw notFound();
-  res.writeHead(200, { 'content-type': MIME[path.extname(file)] || 'application/octet-stream', 'cache-control': 'no-cache' });
+function sendFile(res: ServerResponse, file: string, cache: string) {
+  res.writeHead(200, { 'content-type': MIME[path.extname(file)] || 'application/octet-stream', 'cache-control': cache });
   fs.createReadStream(file).pipe(res);
+}
+
+const isFile = (file: string, base: string) => file.startsWith(base + path.sep) && fs.existsSync(file) && fs.statSync(file).isFile();
+
+function serveFile(res: ServerResponse, pathname: string) {
+  if (pathname.startsWith('/photos/')) {
+    const file = path.join(PHOTO_DIR, path.basename(pathname));
+    if (!PHOTO_EXTS.has(path.extname(pathname).slice(1)) || !isFile(file, PHOTO_DIR)) throw notFound();
+    return sendFile(res, file, 'no-cache');
+  }
+  const file = path.join(STATIC, path.normalize(pathname).replace(/^(\.\.[/\\])+/, ''));
+  if (pathname !== '/' && isFile(file, STATIC)) {
+    // les fichiers de assets/ portent une empreinte dans leur nom : ils ne changent jamais
+    return sendFile(res, file, pathname.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache');
+  }
+  // une adresse de page (sans extension) est gérée par l'interface : on renvoie la page d'accueil
+  if (path.extname(pathname) || /^\/(api|auth|photos)(\/|$)/.test(pathname)) throw notFound();
+  const index = path.join(STATIC, 'index.html');
+  if (!fs.existsSync(index)) throw new HttpError(503, "Interface non compilée : lance « npm run build ».");
+  sendFile(res, index, 'no-cache');
 }
 
 async function handle(req: IncomingMessage, res: ServerResponse, url: URL, send: (status: number, data: unknown, headers?: Record<string, string>) => void) {
@@ -105,9 +116,9 @@ async function handle(req: IncomingMessage, res: ServerResponse, url: URL, send:
       const err = url.searchParams.get('error');
       if (err) throw new Error(err);
       await google.handleCallback(PORT, url.searchParams.get('code'), url.searchParams.get('state'));
-      res.writeHead(302, { location: '/#/admin?google=ok' });
+      res.writeHead(302, { location: '/admin?google=ok' });
     } catch (e) {
-      res.writeHead(302, { location: '/#/admin?google=' + encodeURIComponent((e as Error).message) });
+      res.writeHead(302, { location: '/admin?google=' + encodeURIComponent((e as Error).message) });
     }
     res.end();
     return;

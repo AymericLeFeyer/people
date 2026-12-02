@@ -3,3 +3,6 @@ data-demo/
 node_modules/
 .DS_Store
 coverage/
+dist
+test-results/
+playwright-report/

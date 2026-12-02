@@ -19,3 +19,13 @@ jobs:
       - run: npm audit --omit=dev --audit-level=moderate
       - run: npm run typecheck
       - run: npm run coverage
+      - run: npm run build
+      # Parcours réels dans un navigateur, sur l'interface compilée.
+      - run: npx playwright install --with-deps chromium
+      - run: npm run e2e
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-traces
+          path: e2e/test-results
+          retention-days: 7

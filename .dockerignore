@@ -10,3 +10,8 @@ docker-compose*.yml
 Dockerfile
 coverage
 tsconfig.json
+dist
+data-preview
+test-results
+playwright-report
+e2e

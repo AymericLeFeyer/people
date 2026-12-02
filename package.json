@@ -10,17 +10,40 @@
     "test": "node --disable-warning=ExperimentalWarning --test \"test/**/*.test.ts\"",
     "demo": "DATA_DIR=./data-demo node --disable-warning=ExperimentalWarning server/seed.ts && DATA_DIR=./data-demo PORT=3100 node --disable-warning=ExperimentalWarning server/index.ts",
     "coverage": "c8 --check-coverage --lines 90 --reporter=text --include \"server/**\" --include \"shared/**\" --exclude \"server/seed.ts\" npm test",
-    "typecheck": "tsc -p . && tsc -p test",
-    "hash-password": "node --disable-warning=ExperimentalWarning server/hash-password.ts"
+    "typecheck": "tsc -p . && tsc -p test && tsc -p web && tsc -p e2e",
+    "hash-password": "node --disable-warning=ExperimentalWarning server/hash-password.ts",
+    "dev:web": "vite --config web/vite.config.ts",
+    "build": "vite build --config web/vite.config.ts",
+    "e2e": "playwright test -c e2e"
   },
   "engines": {
     "node": ">=24"
   },
   "devDependencies": {
+    "@fontsource-variable/bricolage-grotesque": "^5.3.0",
+    "@fontsource/atkinson-hyperlegible": "^5.3.0",
+    "@playwright/test": "^1.65.2",
+    "@tailwindcss/vite": "^4.3.5",
+    "@tanstack/react-query": "^5.108.4",
     "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
     "c8": "^12.0.0",
+    "class-variance-authority": "^0.7.1",
+    "clsx": "^2.1.1",
+    "cmdk": "^1.1.1",
     "fast-check": "^4.11.0",
-    "typescript": "^7.0.2"
+    "lucide-react": "^1.86.0",
+    "radix-ui": "^1.8.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-router": "^8.5.3",
+    "sonner": "^2.0.8",
+    "tailwind-merge": "^3.7.3",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1"
   },
   "dependencies": {
     "zod": "^4.6.7"

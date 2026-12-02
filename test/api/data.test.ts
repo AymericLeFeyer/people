@@ -100,7 +100,27 @@ describe('serveur', () => {
     const r = await s.raw('/');
     assert.equal(r.status, 200);
     assert.match(r.headers.get('content-type') ?? '', /text\/html/);
-    assert.equal((await s.raw('/app.js')).status, 200);
+    assert.equal((await s.raw('/assets/app.js')).status, 200);
+  });
+
+  test("une adresse de page de l'interface renvoie la page d'accueil (navigation côté client)", async () => {
+    for (const p of ['/contacts', '/contacts/12', '/cadeaux/noel?annee=2026', '/admin?google=ok']) {
+      const r = await s.raw(p);
+      assert.equal(r.status, 200, p);
+      assert.match(r.headers.get('content-type') ?? '', /text\/html/, p);
+      assert.match(await r.text(), /id="root"/, p);
+    }
+  });
+
+  test("un fichier absent renvoie 404, sans repli sur la page d'accueil", async () => {
+    for (const p of ['/assets/absent.js', '/favicon-absent.png', '/photos/absent.jpg', '/auth/nope']) {
+      assert.equal((await s.raw(p)).status, 404, p);
+    }
+  });
+
+  test("les fichiers versionnés de l'interface sont mis en cache longtemps, la page d'accueil jamais", async () => {
+    assert.match((await s.raw('/assets/app.js')).headers.get('cache-control') ?? '', /immutable/);
+    assert.match((await s.raw('/contacts')).headers.get('cache-control') ?? '', /no-cache/);
   });
 
   test('on ne peut pas sortir du dossier public', async () => {
