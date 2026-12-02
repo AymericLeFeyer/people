@@ -1,4 +1,5 @@
 import { DatabaseSync } from 'node:sqlite';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -126,13 +127,33 @@ export function setSetting(key, value) {
   run('INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value', key, JSON.stringify(value));
 }
 
-export const photoExists = (p) => !!p && fs.existsSync(path.join(PHOTO_DIR, path.basename(p)));
+/** Extensions de photo acceptées : seules celles-ci sont servies. */
+export const PHOTO_EXTS = new Set(['png', 'jpg', 'webp']);
 
-export function savePhoto(contactId, buffer, ext = 'jpg') {
-  const old = get('SELECT photo FROM contacts WHERE id=?', contactId)?.photo;
-  const file = `${contactId}-${Date.now()}.${ext}`;
+/** Type réel d'une image d'après sa signature binaire, ou null si ce n'est pas une image acceptée. */
+export function imageType(buf) {
+  if (!Buffer.isBuffer(buf) || buf.length < 12) return null;
+  if (buf.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'png';
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return 'jpg';
+  if (buf.toString('latin1', 0, 4) === 'RIFF' && buf.toString('latin1', 8, 12) === 'WEBP') return 'webp';
+  return null;
+}
+
+export const photoExists = (p) => !!p && PHOTO_EXTS.has(path.extname(p).slice(1)) && fs.existsSync(path.join(PHOTO_DIR, path.basename(p)));
+
+/** Écrit une image vérifiée sous un nom choisi ici ; renvoie son chemin public. */
+export function writePhoto(contactId, buffer) {
+  const ext = imageType(buffer);
+  if (!ext) throw new Error('Image invalide');
+  const file = `${Number(contactId)}-${Date.now()}-${crypto.randomBytes(4).toString('hex')}.${ext}`;
   fs.writeFileSync(path.join(PHOTO_DIR, file), buffer);
-  run('UPDATE contacts SET photo=? WHERE id=?', `/photos/${file}`, contactId);
-  if (old) fs.rm(path.join(PHOTO_DIR, path.basename(old)), () => {});
   return `/photos/${file}`;
+}
+
+export function savePhoto(contactId, buffer) {
+  const old = get('SELECT photo FROM contacts WHERE id=?', contactId)?.photo;
+  const photo = writePhoto(contactId, buffer);
+  run('UPDATE contacts SET photo=? WHERE id=?', photo, contactId);
+  if (old) fs.rm(path.join(PHOTO_DIR, path.basename(old)), () => {});
+  return photo;
 }

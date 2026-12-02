@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { db, all, get, run, insert, update, tx, getSetting, setSetting, savePhoto, photoExists, PHOTO_DIR, DATA_DIR } from './db.js';
+import { db, all, get, run, insert, update, tx, getSetting, setSetting, savePhoto, writePhoto, imageType, photoExists, PHOTO_EXTS, PHOTO_DIR, DATA_DIR } from './db.js';
 import {
   CATEGORIES, thresholds, contactRows, decorate, birthdayGifts, christmasGifts, christmasSummary,
   ymd, today, diffDays, parseYmd,
@@ -22,6 +22,13 @@ try { authConf = configure({ host: HOST }); } catch (e) { console.error(`
 `); process.exit(1); }
 for (const w of authConf.warnings) console.warn(`  ⚠ ${w}`);
 const auth = createAuth(authConf, { secure: PUBLIC_URL.startsWith('https://') });
+
+const SECURITY_HEADERS = {
+  'x-content-type-options': 'nosniff',
+  'x-frame-options': 'DENY',
+  'referrer-policy': 'same-origin',
+  'content-security-policy': "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; script-src 'self'",
+};
 
 /** Une requête qui modifie des données doit venir de l'app elle-même (défense contre le CSRF). */
 function sameOrigin(req) {
@@ -144,7 +151,9 @@ route('POST', '/api/contacts/:id/photo', ({ params, body }) => {
   const m = /^data:image\/(png|jpeg|jpg|webp);base64,(.+)$/.exec(body.dataUrl || '');
   if (!m) throw bad('Image invalide');
   if (!get('SELECT 1 AS x FROM contacts WHERE id=?', params.id)) throw notFound();
-  return { photo: savePhoto(params.id, Buffer.from(m[2], 'base64'), m[1] === 'jpeg' ? 'jpg' : m[1]) };
+  const buf = Buffer.from(m[2], 'base64');
+  if (!imageType(buf)) throw bad('Image invalide');
+  return { photo: savePhoto(params.id, buf) };
 });
 
 route('DELETE', '/api/contacts/:id/photo', ({ params }) => {
@@ -311,29 +320,57 @@ route('GET', '/api/export', () => {
   return { version: 2, exported_at: new Date().toISOString(), contacts, visits: all('SELECT * FROM visits'), gifts: all('SELECT * FROM gifts'), christmases: all('SELECT * FROM christmases'), photos, thresholds: getSetting('thresholds', {}) };
 });
 
-route('POST', '/api/import', ({ body }) => {
-  if (!Array.isArray(body.contacts)) throw bad('Fichier invalide');
-  const photos = body.photos || {};
-  tx(() => {
-    run('DELETE FROM christmases'); run('DELETE FROM gifts'); run('DELETE FROM visits'); run('DELETE FROM contacts');
-    for (const [table, rows] of [['contacts', body.contacts], ['visits', body.visits || []], ['christmases', body.christmases || []], ['gifts', body.gifts || []]]) {
-      for (const r of rows) {
-        const o = { ...r };
-        if (table === 'contacts') {
-          o.google_birthday_event = null; o.google_birthday_sig = null;
-          if (o.photo) {
-            const name = path.basename(o.photo);
-            if (photos[name]) fs.writeFileSync(path.join(PHOTO_DIR, name), Buffer.from(photos[name], 'base64'));
-            else if (!photoExists(o.photo)) o.photo = null; // fichier absent : la synchro Google le retélécharge
-          }
-        }
-        if (table === 'visits') { o.google_event_id = null; o.dirty = 0; }
-        insert(table, o);
-      }
+const IMPORT_TABLES = ['contacts', 'visits', 'christmases', 'gifts'];
+const COLUMNS = Object.fromEntries(IMPORT_TABLES.map((t) => [t, new Set(all(`PRAGMA table_info(${t})`).map((c) => c.name))]));
+const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+
+/** Vérifie qu'une table du fichier ne contient que des colonnes connues et des valeurs simples. */
+function importRows(table, rows) {
+  if (rows === undefined || rows === null) return [];
+  if (!Array.isArray(rows)) throw bad(`Fichier invalide : « ${table} » doit être une liste`);
+  return rows.map((r, i) => {
+    if (!isPlainObject(r)) throw bad(`Fichier invalide : ${table}[${i}] n'est pas un objet`);
+    for (const [k, v] of Object.entries(r)) {
+      if (!COLUMNS[table].has(k)) throw bad(`Fichier invalide : colonne inconnue « ${k} » dans ${table}`);
+      if (v !== null && !['string', 'number', 'boolean'].includes(typeof v)) throw bad(`Fichier invalide : valeur non simple pour ${table}[${i}].${k}`);
     }
-    if (body.thresholds) setSetting('thresholds', body.thresholds);
+    return { ...r };
   });
-  return { ok: true, contacts: body.contacts.length };
+}
+
+route('POST', '/api/import', ({ body }) => {
+  if (!isPlainObject(body) || !Array.isArray(body.contacts)) throw bad('Fichier invalide');
+  const data = Object.fromEntries(IMPORT_TABLES.map((t) => [t, importRows(t, body[t])]));
+  const photos = body.photos ?? {};
+  if (!isPlainObject(photos) || Object.values(photos).some((v) => typeof v !== 'string')) throw bad('Fichier invalide : photos');
+  if (body.thresholds !== undefined && !isPlainObject(body.thresholds)) throw bad('Fichier invalide : seuils');
+
+  // Les photos sont vérifiées avant d'effacer quoi que ce soit, et enregistrées sous un nom choisi ici.
+  const written = [];
+  for (const c of data.contacts) {
+    c.google_birthday_event = null; c.google_birthday_sig = null;
+    if (!c.photo) continue;
+    const b64 = photos[path.basename(String(c.photo))];
+    if (b64 !== undefined) {
+      const buf = Buffer.from(b64, 'base64');
+      if (!imageType(buf)) { for (const f of written) fs.rmSync(path.join(PHOTO_DIR, path.basename(f)), { force: true }); throw bad(`Photo invalide pour ${c.first_name || 'un contact'}`); }
+      c.photo = writePhoto(c.id ?? 'import', buf);
+      written.push(c.photo);
+    } else if (!photoExists(String(c.photo))) c.photo = null; // fichier absent : la synchro Google le retélécharge
+    else c.photo = `/photos/${path.basename(String(c.photo))}`;
+  }
+  for (const v of data.visits) { v.google_event_id = null; v.dirty = 0; }
+  try {
+    tx(() => {
+      run('DELETE FROM christmases'); run('DELETE FROM gifts'); run('DELETE FROM visits'); run('DELETE FROM contacts');
+      for (const t of IMPORT_TABLES) for (const r of data[t]) insert(t, r);
+      if (body.thresholds) setSetting('thresholds', body.thresholds);
+    });
+  } catch (e) {
+    for (const f of written) fs.rmSync(path.join(PHOTO_DIR, path.basename(f)), { force: true });
+    throw bad(`Import impossible : ${e.message}`);
+  }
+  return { ok: true, contacts: data.contacts.length };
 });
 
 // ---------- API : Google ----------
@@ -364,6 +401,7 @@ const server = http.createServer(async (req, res) => {
     res.end(isStr ? data : JSON.stringify(data));
   };
   try {
+    for (const [k, v] of Object.entries(SECURITY_HEADERS)) res.setHeader(k, v);
     if (url.pathname === '/healthz') return send(200, 'ok');
     if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method) && !sameOrigin(req)) throw new HttpError(403, 'Origine refusée');
 
@@ -415,7 +453,10 @@ const server = http.createServer(async (req, res) => {
     }
     // fichiers
     let file;
-    if (url.pathname.startsWith('/photos/')) file = path.join(PHOTO_DIR, path.basename(url.pathname));
+    if (url.pathname.startsWith('/photos/')) {
+      if (!PHOTO_EXTS.has(path.extname(url.pathname).slice(1))) throw notFound();
+      file = path.join(PHOTO_DIR, path.basename(url.pathname));
+    }
     else file = path.join(PUBLIC, url.pathname === '/' ? 'index.html' : path.normalize(url.pathname).replace(/^(\.\.[/\\])+/, ''));
     const base = url.pathname.startsWith('/photos/') ? PHOTO_DIR : PUBLIC;
     if (!file.startsWith(base) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) throw notFound();

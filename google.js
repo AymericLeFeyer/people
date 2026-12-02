@@ -163,7 +163,7 @@ async function importContacts(res) {
       if (photo && (!c.photo || !photoExists(c.photo))) {
         try {
           const r = await fetch(photo.url.replace(/=s\d+$/, '=s400'));
-          if (r.ok) { savePhoto(c.id, Buffer.from(await r.arrayBuffer()), 'jpg'); photos++; }
+          if (r.ok) { savePhoto(c.id, Buffer.from(await r.arrayBuffer())); photos++; }
           else photoErrors.push(`${first} : HTTP ${r.status}`);
         } catch (e) { photoErrors.push(`${first} : ${e.message}`); }
       }
