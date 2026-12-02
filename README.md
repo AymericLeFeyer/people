@@ -5,7 +5,7 @@ Suivi de tes contacts : qui tu n'as pas vu depuis longtemps, anniversaires, cade
 ## Lancer
 
 ```bash
-npm start            # http://localhost:3000   (Node ≥ 22.5, aucune dépendance à installer)
+npm start            # http://localhost:3000   (Node ≥ 24, après `npm install`)
 npm run demo         # même chose avec des données fictives, sur http://localhost:3100
 ```
 
@@ -19,7 +19,7 @@ Variables d'environnement de la stack (`docker-compose.yml`) :
 
 | Variable | Rôle |
 |---|---|
-| `PEOPLE_PASSWORD_HASH` | **Obligatoire.** Empreinte du mot de passe, générée avec `docker run --rm -it ghcr.io/aymericlefeyer/people node hash-password.js` |
+| `PEOPLE_PASSWORD_HASH` | **Obligatoire.** Empreinte du mot de passe, générée avec `docker run --rm -it ghcr.io/aymericlefeyer/people node server/hash-password.ts` |
 | `PUBLIC_URL` | Adresse publique en `https://…` (cookie sécurisé, redirection OAuth Google) |
 | `TZ` | Fuseau horaire (défaut `Europe/Paris`) |
 

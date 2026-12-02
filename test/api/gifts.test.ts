@@ -1,8 +1,8 @@
 import { test, before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { startServer } from '../helpers/server.mjs';
+import { type TestServer, startServer } from '../helpers/server.ts';
 
-let s, alice, bob;
+let s: TestServer, alice: any, bob: any;
 before(async () => {
   s = await startServer();
   alice = (await s.api('POST', '/api/contacts', { first_name: 'Alice', gift_christmas: true })).body;
@@ -10,7 +10,7 @@ before(async () => {
 });
 after(() => s.stop());
 
-const newGift = async (body) => {
+const newGift = async (body: Record<string, unknown>) => {
   const r = await s.api('POST', '/api/gifts', body);
   assert.equal(r.status, 200, JSON.stringify(r.body));
   return r.body;

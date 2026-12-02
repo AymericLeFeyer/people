@@ -8,10 +8,10 @@ import path from 'node:path';
 let nextBirthday;
 before(async () => {
   process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'people-unit-'));
-  ({ nextBirthday } = await import('../../logic.js'));
+  ({ nextBirthday } = await import('../../server/logic.ts'));
 });
 
-const on = (y, m, d) => new Date(y, m - 1, d);
+const on = (y: number, m: number, d: number) => new Date(y, m - 1, d);
 
 describe('prochain anniversaire', () => {
   test('plus tard dans l\'année', () => {

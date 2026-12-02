@@ -1,9 +1,12 @@
 # syntax=docker/dockerfile:1
 
-# Aucune dépendance npm : Node 24 fournit `node:sqlite`, le serveur HTTP et fetch.
-# L'image ne contient donc que Node et les sources.
-FROM node:24-bookworm-slim
+# Node 24 exécute directement le TypeScript du serveur (suppression des types), sans étape de compilation.
+FROM node:24-bookworm-slim AS deps
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev --ignore-scripts
 
+FROM node:24-bookworm-slim
 WORKDIR /app
 ENV NODE_ENV=production \
     HOST=0.0.0.0 \
@@ -11,11 +14,13 @@ ENV NODE_ENV=production \
     DATA_DIR=/app/data \
     TZ=Europe/Paris
 
+COPY --from=deps /app/node_modules ./node_modules
 COPY package.json ./
-COPY *.js ./
+COPY server/ ./server/
+COPY shared/ ./shared/
 COPY public/ ./public/
 
-# Base SQLite + photos vivent dans un volume : sans ça, chaque redéploiement les effacerait.
+# Base SQLite, photos et sauvegardes vivent dans un volume : sans ça, chaque redéploiement les effacerait.
 RUN mkdir -p /app/data && chown -R node:node /app/data
 VOLUME ["/app/data"]
 
@@ -25,4 +30,4 @@ EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
   CMD node -e "fetch('http://127.0.0.1:'+process.env.PORT+'/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 
-CMD ["node", "--disable-warning=ExperimentalWarning", "server.js"]
+CMD ["node", "--disable-warning=ExperimentalWarning", "server/index.ts"]

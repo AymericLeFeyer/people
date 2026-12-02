@@ -1,12 +1,12 @@
 import { test, before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { startServer, isoDay, daysFromNow } from '../helpers/server.mjs';
+import { type TestServer, startServer, isoDay, daysFromNow } from '../helpers/server.ts';
 
-let s;
+let s: TestServer;
 before(async () => { s = await startServer(); });
 after(() => s.stop());
 
-const create = async (body) => {
+const create = async (body: Record<string, unknown>) => {
   const r = await s.api('POST', '/api/contacts', body);
   assert.equal(r.status, 200, JSON.stringify(r.body));
   return r.body;
@@ -126,7 +126,7 @@ describe('actions groupées', () => {
     const a = await create({ first_name: 'A' });
     const b = await create({ first_name: 'B' });
     const ids = [a.id, b.id];
-    const one = async (action, value) => {
+    const one = async (action: string, value?: unknown) => {
       const r = await s.api('POST', '/api/contacts/bulk', { ids, action, value });
       assert.equal(r.status, 200);
       assert.equal(r.body.count, 2);
@@ -159,7 +159,7 @@ describe('actions groupées', () => {
 });
 
 describe('à revoir (seuils)', () => {
-  const ago = (n) => isoDay(daysFromNow(-n));
+  const ago = (n: number) => isoDay(daysFromNow(-n));
 
   test('un contact dont la dernière visite dépasse le seuil de son groupe est à revoir', async () => {
     const c = await create({ first_name: 'Loin', category: 'famille_proche' }); // 30 j par défaut

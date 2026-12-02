@@ -1,8 +1,8 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { startServer, isoDay, daysFromNow } from '../helpers/server.mjs';
+import { type TestServer, startServer, isoDay, daysFromNow } from '../helpers/server.ts';
 
-let s, alice, bob;
+let s: TestServer, alice: any, bob: any;
 before(async () => {
   s = await startServer();
   alice = (await s.api('POST', '/api/contacts', { first_name: 'Alice' })).body;
@@ -10,7 +10,7 @@ before(async () => {
 });
 after(() => s.stop());
 
-const visitsOf = async (c) => (await s.api('GET', `/api/contacts/${c.id}`)).body.visits;
+const visitsOf = async (c: { id: number }): Promise<any[]> => (await s.api('GET', `/api/contacts/${c.id}`)).body.visits;
 
 test('une visite avec plusieurs contacts crée une visite par contact, partageant un même groupe', async () => {
   const r = await s.api('POST', '/api/visits', { contact_ids: [alice.id, bob.id], date: '2025-03-15', note: 'Pique-nique' });

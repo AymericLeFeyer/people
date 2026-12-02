@@ -1,10 +1,10 @@
 // Données de démonstration (utiliser avec DATA_DIR=./data-demo, voir `npm run demo`).
-import { insert, run } from './db.js';
-import { ymd, today } from './logic.js';
+import { insert, run } from './db.ts';
+import { ymd, today } from './logic.ts';
 
 const t = today();
-const dAgo = (n) => { const d = new Date(t); d.setDate(d.getDate() - n); return ymd(d); };
-const bday = (inDays) => { const d = new Date(t); d.setDate(d.getDate() + inDays); return { birth_month: d.getMonth() + 1, birth_day: d.getDate() }; };
+const dAgo = (n: number): string => { const d = new Date(t); d.setDate(d.getDate() - n); return ymd(d); };
+const bday = (inDays: number) => { const d = new Date(t); d.setDate(d.getDate() + inDays); return { birth_month: d.getMonth() + 1, birth_day: d.getDate() }; };
 const Y = t.getFullYear();
 
 run('DELETE FROM contacts');
@@ -20,12 +20,12 @@ const people = [
   { first_name: 'Léa', last_name: 'Moreau', category: 'amis', seen: [30] },
   { first_name: 'Hugo', last_name: 'Fournier', category: 'amis_proches', seen: [] },
 ];
-const ids = {};
+const ids: Record<string, number> = {};
 for (const { seen, ...p } of people) {
   const id = insert('contacts', p); ids[p.first_name] = id;
   for (const n of seen) insert('visits', { contact_id: id, date: dAgo(n), note: n % 2 ? 'Dîner' : 'Verre en ville', source: 'manual' });
 }
-const gift = (n, g) => insert('gifts', { contact_id: ids[n], ...g });
+const gift = (n: string, g: Record<string, string | number>) => insert('gifts', { contact_id: ids[n], ...g });
 gift('Camille', { direction: 'given', occasion: 'birthday', year: Y - 1, description: 'Moulin à café manuel', price: 45 });
 gift('Camille', { direction: 'given', occasion: 'christmas', year: Y - 1, description: 'BD « Blacksad » intégrale', price: 35, status: 'given' });
 gift('Camille', { direction: 'received', occasion: 'christmas', year: Y - 1, description: 'Livre de photos de montagne' });

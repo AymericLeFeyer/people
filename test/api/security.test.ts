@@ -1,11 +1,11 @@
 import { test, before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { startServer } from '../helpers/server.mjs';
+import { type TestServer, startServer } from '../helpers/server.ts';
 
 const PNG_B64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
 const HTML_B64 = Buffer.from('<script>alert(document.cookie)</script>').toString('base64');
 
-let s;
+let s: TestServer;
 before(async () => { s = await startServer(); });
 after(() => s.stop());
 

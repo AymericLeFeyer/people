@@ -1,11 +1,11 @@
 import { test, before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { startServer } from '../helpers/server.mjs';
+import { type TestServer, startServer } from '../helpers/server.ts';
 
 // Plus petit PNG valide (1×1 transparent).
 const PNG_B64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
 
-let s;
+let s: TestServer;
 before(async () => { s = await startServer(); });
 after(() => s.stop());
 
@@ -98,7 +98,7 @@ describe('serveur', () => {
   test('la page d\'accueil et les fichiers de l\'interface sont servis', async () => {
     const r = await s.raw('/');
     assert.equal(r.status, 200);
-    assert.match(r.headers.get('content-type'), /text\/html/);
+    assert.match(r.headers.get('content-type') ?? '', /text\/html/);
     assert.equal((await s.raw('/app.js')).status, 200);
   });
 

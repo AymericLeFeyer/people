@@ -1,18 +1,18 @@
 import { test, before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { startServer, isoDay, daysFromNow } from '../helpers/server.mjs';
+import { type TestServer, startServer, isoDay, daysFromNow } from '../helpers/server.ts';
 
-let s;
+let s: TestServer;
 before(async () => { s = await startServer(); });
 after(() => s.stop());
 
-const contact = async (body) => (await s.api('POST', '/api/contacts', body)).body;
-const gift = async (body) => {
+const contact = async (body: Record<string, unknown>) => (await s.api('POST', '/api/contacts', body)).body;
+const gift = async (body: Record<string, unknown>) => {
   const r = await s.api('POST', '/api/gifts', body);
   assert.equal(r.status, 200, JSON.stringify(r.body));
   return r.body;
 };
-const bdayIn = (n, age) => { const d = daysFromNow(n); return { birth_month: d.getMonth() + 1, birth_day: d.getDate(), birth_year: d.getFullYear() - age }; };
+const bdayIn = (n: number, age: number) => { const d = daysFromNow(n); return { birth_month: d.getMonth() + 1, birth_day: d.getDate(), birth_year: d.getFullYear() - age }; };
 const YEAR = new Date().getFullYear();
 
 describe('tableau de bord', () => {

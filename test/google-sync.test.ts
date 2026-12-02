@@ -6,17 +6,17 @@ import os from 'node:os';
 import path from 'node:path';
 
 let db, google, logic;
-const calls = [];
+const calls: string[] = [];
 const events = new Map();
 
 before(async () => {
   process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'people-google-'));
-  db = await import('../db.js');
-  google = await import('../google.js');
-  logic = await import('../logic.js');
+  db = await import('../server/db.ts');
+  google = await import('../server/google.ts');
+  logic = await import('../server/logic.ts');
 
-  globalThis.fetch = async (url, opts = {}) => {
-    url = String(url); const method = opts.method || 'GET'; calls.push(`${method} ${url.split('?')[0]}`);
+  globalThis.fetch = (async (input: string | URL | Request, opts: RequestInit = {}) => {
+    const url = String(input); const method = opts.method || 'GET'; calls.push(`${method} ${url.split('?')[0]}`);
     const json = (o, status = 200) => ({ ok: status < 400, status, json: async () => o, text: async () => JSON.stringify(o) });
     if (url.includes('oauth2.googleapis.com/token')) return json({ access_token: 'AT', expires_in: 3600 });
     if (url.includes('people.googleapis.com')) return json({ connections: [
@@ -24,7 +24,7 @@ before(async () => {
       { resourceName: 'people/2', names: [{ givenName: 'Nouveau', familyName: 'Venu' }], phoneNumbers: [{ value: '0601' }] }] });
     if (url.includes('/calendar/v3/')) return json({ items: [...events.values()] });
     return json({}, 404);
-  };
+  }) as typeof fetch;
 });
 
 test('la synchro importe les contacts et transforme les événements passés en visites, sans écrire dans Google', async () => {

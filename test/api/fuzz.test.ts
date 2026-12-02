@@ -2,9 +2,9 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fc from 'fast-check';
-import { startServer } from '../helpers/server.mjs';
+import { type TestServer, startServer } from '../helpers/server.ts';
 
-let s, ids;
+let s: TestServer, ids: Record<string, number>;
 before(async () => {
   s = await startServer();
   const c = (await s.api('POST', '/api/contacts', { first_name: 'Cible' })).body;

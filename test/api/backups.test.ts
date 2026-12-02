@@ -3,11 +3,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { startServer } from '../helpers/server.mjs';
+import { type TestServer, startServer } from '../helpers/server.ts';
 
 const PNG_B64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
-const list = async (s) => (await s.api('GET', '/api/backups')).body;
-const names = async (s) => (await s.api('GET', '/api/contacts')).body.map((c) => c.first_name).sort();
+const list = async (s: TestServer) => (await s.api('GET', '/api/backups')).body;
+const names = async (s: TestServer) => (await s.api('GET', '/api/contacts')).body.map((c) => c.first_name).sort();
 
 describe('sauvegardes', () => {
   test('au démarrage, une sauvegarde quotidienne est faite', async () => {
@@ -75,7 +75,7 @@ describe('sauvegardes', () => {
       assert.equal(made.body.origin, 'manual');
       const dl = await s.raw(`/api/backups/${made.body.name}/download`);
       assert.equal(dl.status, 200);
-      assert.match(dl.headers.get('content-disposition'), /attachment/);
+      assert.match(dl.headers.get('content-disposition') ?? '', /attachment/);
       assert.equal(Buffer.from(await dl.arrayBuffer()).subarray(0, 15).toString(), 'SQLite format 3');
 
       assert.equal((await s.api('DELETE', `/api/backups/${made.body.name}`)).status, 200);

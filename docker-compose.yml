@@ -15,7 +15,7 @@ services:
       # (<PUBLIC_URL>/auth/google/callback). Google exige https hors localhost.
       PUBLIC_URL: ${PUBLIC_URL:-}
       # Obligatoire : empreinte du mot de passe, générée avec
-      #   docker run --rm -it ghcr.io/aymericlefeyer/people node hash-password.js
+      #   docker run --rm -it ghcr.io/aymericlefeyer/people node server/hash-password.ts
       PEOPLE_PASSWORD_HASH: ${PEOPLE_PASSWORD_HASH:?Définis PEOPLE_PASSWORD_HASH}
     volumes:
       - people-data:/app/data

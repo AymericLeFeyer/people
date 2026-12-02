@@ -4,10 +4,10 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { startServer, ROOT } from '../helpers/server.mjs';
+import { type TestServer, startServer, ROOT } from '../helpers/server.ts';
 
-const hashOf = (password) => {
-  const r = spawnSync(process.execPath, ['hash-password.js', password], { cwd: ROOT, encoding: 'utf8' });
+const hashOf = (password: string) => {
+  const r = spawnSync(process.execPath, ['server/hash-password.ts', password], { cwd: ROOT, encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
   return r.stdout.trim();
 };
@@ -38,7 +38,7 @@ describe('démarrage', () => {
 });
 
 describe('avec un mot de passe', () => {
-  let s;
+  let s: TestServer;
   before(async () => { s = await startServer({ env: { PEOPLE_PASSWORD_HASH: hashOf('s3cret!') } }); });
   after(() => s.stop());
 
@@ -66,7 +66,7 @@ describe('avec un mot de passe', () => {
     s.setCookie('');
     const r = await s.login('s3cret!');
     assert.equal(r.status, 200);
-    const c = r.headers.get('set-cookie');
+    const c = r.headers.get('set-cookie') ?? '';
     assert.match(c, /HttpOnly/i);
     assert.match(c, /SameSite=Lax/i);
     assert.match(c, /Path=\//i);
@@ -147,6 +147,6 @@ test('un mot de passe en clair est accepté, avec un avertissement', async () =>
 test('derrière HTTPS, le cookie de session est marqué Secure', async () => {
   const s = await startServer({ env: { PEOPLE_PASSWORD: 'pw', PUBLIC_URL: 'https://people.example' } });
   try {
-    assert.match((await s.login('pw')).headers.get('set-cookie'), /;\s*Secure/i);
+    assert.match((await s.login('pw')).headers.get('set-cookie') ?? '', /;\s*Secure/i);
   } finally { await s.stop(); }
 });

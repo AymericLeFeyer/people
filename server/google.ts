@@ -1,7 +1,8 @@
 // Synchro Google (Agenda + Contacts) sans dépendance : OAuth2 + fetch.
 import crypto from 'node:crypto';
-import { all, get, run, insert, update, getSetting, setSetting, savePhoto, photoExists } from './db.js';
-import { ymd, parseYmd, addDays, today, pad } from './logic.js';
+import { all, get, run, insert, update, getSetting, setSetting, savePhoto, photoExists } from './db.ts';
+import { ymd, parseYmd, addDays, today, pad } from './logic.ts';
+import type { Contact } from '../shared/types.ts';
 
 const SCOPES = [
   'openid', 'email',
@@ -9,7 +10,7 @@ const SCOPES = [
   'https://www.googleapis.com/auth/contacts.readonly',
 ].join(' ');
 
-export const DEFAULT_OPTIONS = {
+export const DEFAULT_OPTIONS: GoogleOptions = {
   importContacts: true,     // Google Contacts -> fiches (noms, photos, anniversaires, emails)
   pullEvents: true,         // événements passés avec un contact -> visites
   matchByName: true,        // reconnaît aussi le nom complet dans le titre
@@ -17,16 +18,43 @@ export const DEFAULT_OPTIONS = {
   lookbackDays: 730,
 };
 
-const cfg = () => getSetting('google', {});
-const save = (patch) => setSetting('google', { ...cfg(), ...patch });
-export const options = () => ({ ...DEFAULT_OPTIONS, ...(cfg().options || {}) });
+export interface GoogleOptions {
+  importContacts: boolean;
+  pullEvents: boolean;
+  matchByName: boolean;
+  maxAttendees: number;
+  lookbackDays: number;
+}
+interface Tokens { access_token?: string; refresh_token?: string; expires_at?: number }
+export interface SyncResult {
+  errors: string[];
+  started: string;
+  contacts?: { created: number; updated: number; photos: number };
+  events?: { imported: number; updated: number; removed: number };
+}
+interface GoogleConfig {
+  client_id?: string;
+  client_secret?: string;
+  tokens?: Tokens | null;
+  email?: string | null;
+  oauth_state?: string | null;
+  options?: Partial<GoogleOptions>;
+  last_sync?: string;
+  last_result?: SyncResult;
+}
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Json = any; // réponses de Google, lues champ par champ
 
-export function redirectUri(port) {
+const cfg = (): GoogleConfig => getSetting<GoogleConfig>('google', {}) ?? {};
+const save = (patch: Partial<GoogleConfig>) => setSetting('google', { ...cfg(), ...patch });
+export const options = (): GoogleOptions => ({ ...DEFAULT_OPTIONS, ...(cfg().options || {}) });
+
+export function redirectUri(port: number): string {
   const base = (process.env.PUBLIC_URL || `http://localhost:${port}`).replace(/\/+$/, '');
   return `${base}/auth/google/callback`;
 }
 
-export function status(port) {
+export function status(port: number) {
   const c = cfg();
   return {
     has_credentials: !!(c.client_id && c.client_secret),
@@ -40,66 +68,66 @@ export function status(port) {
   };
 }
 
-export function saveCredentials({ client_id, client_secret, options: o }) {
-  const patch = {};
+export function saveCredentials({ client_id, client_secret, options: o }: { client_id?: string; client_secret?: string; options?: Partial<GoogleOptions> }): void {
+  const patch: Partial<GoogleConfig> = {};
   if (client_id !== undefined) patch.client_id = client_id.trim();
   if (client_secret) patch.client_secret = client_secret.trim();
   if (o) patch.options = { ...options(), ...o };
   save(patch);
 }
 
-export function authUrl(port) {
+export function authUrl(port: number): string {
   const c = cfg();
   if (!c.client_id || !c.client_secret) throw new Error('Renseigne d\'abord le Client ID et le Client secret.');
   const state = crypto.randomBytes(16).toString('hex');
   save({ oauth_state: state });
   const p = new URLSearchParams({
-    client_id: c.client_id, redirect_uri: redirectUri(port), response_type: 'code',
+    client_id: c.client_id!, redirect_uri: redirectUri(port), response_type: 'code',
     scope: SCOPES, access_type: 'offline', prompt: 'consent', state,
   });
   return `https://accounts.google.com/o/oauth2/v2/auth?${p}`;
 }
 
-async function tokenRequest(params) {
+async function tokenRequest(params: Record<string, string>): Promise<Json> {
   const c = cfg();
   const r = await fetch('https://oauth2.googleapis.com/token', {
     method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({ client_id: c.client_id, client_secret: c.client_secret, ...params }),
+    body: new URLSearchParams({ client_id: c.client_id ?? '', client_secret: c.client_secret ?? '', ...params }),
   });
-  const j = await r.json();
+  const j: Json = await r.json();
   if (!r.ok) throw new Error(j.error_description || j.error || 'Erreur OAuth');
   return j;
 }
 
-export async function handleCallback(port, code, state) {
+export async function handleCallback(port: number, code: string | null, state: string | null): Promise<void> {
   const c = cfg();
   if (!state || state !== c.oauth_state) throw new Error('État OAuth invalide.');
-  const t = await tokenRequest({ code, grant_type: 'authorization_code', redirect_uri: redirectUri(port) });
+  const t = await tokenRequest({ code: code ?? '', grant_type: 'authorization_code', redirect_uri: redirectUri(port) });
   const tokens = {
     access_token: t.access_token,
     refresh_token: t.refresh_token || c.tokens?.refresh_token,
     expires_at: Date.now() + (t.expires_in - 60) * 1000,
   };
-  let email = null;
+  let email: string | null = null;
   try {
-    const u = await (await fetch('https://openidconnect.googleapis.com/v1/userinfo', { headers: { authorization: `Bearer ${tokens.access_token}` } })).json();
+    const u: Json = await (await fetch('https://openidconnect.googleapis.com/v1/userinfo', { headers: { authorization: `Bearer ${tokens.access_token}` } })).json();
     email = u.email || null;
   } catch {}
   save({ tokens, email, oauth_state: null });
 }
 
-export function disconnect() { save({ tokens: null, email: null }); }
+export function disconnect(): void { save({ tokens: null, email: null }); }
 
-async function accessToken() {
+async function accessToken(): Promise<string> {
   const c = cfg();
   if (!c.tokens?.refresh_token) throw new Error('Google non connecté.');
-  if (c.tokens.access_token && c.tokens.expires_at > Date.now()) return c.tokens.access_token;
+  if (c.tokens.access_token && (c.tokens.expires_at ?? 0) > Date.now()) return c.tokens.access_token;
   const t = await tokenRequest({ grant_type: 'refresh_token', refresh_token: c.tokens.refresh_token });
   save({ tokens: { ...c.tokens, access_token: t.access_token, expires_at: Date.now() + (t.expires_in - 60) * 1000 } });
   return t.access_token;
 }
 
-async function g(url, { method = 'GET', body, okStatuses = [] } = {}) {
+async function g(url: string, { method = 'GET', body, okStatuses = [] }: { method?: string; body?: unknown; okStatuses?: number[] } = {}): Promise<Json> {
   const res = await fetch(url, {
     method,
     headers: { authorization: `Bearer ${await accessToken()}`, ...(body ? { 'content-type': 'application/json' } : {}) },
@@ -115,15 +143,15 @@ async function g(url, { method = 'GET', body, okStatuses = [] } = {}) {
 
 const BIRTHDAY_RE = /anniv|birthday|🎂|🎉/i;
 const CAL = 'https://www.googleapis.com/calendar/v3/calendars/primary/events';
-const norm = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
-const emailsOf = (c) => String(c.email || '').split(/[,;\s]+/).map((e) => e.trim().toLowerCase()).filter(Boolean);
-const nameOf = (c) => [c.first_name, c.last_name].filter(Boolean).join(' ');
+const norm = (s: unknown): string => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
+const emailsOf = (c: { email?: string | null }): string[] => String(c.email || '').split(/[,;\s]+/).map((e) => e.trim().toLowerCase()).filter(Boolean);
+const nameOf = (c: { first_name?: string | null; last_name?: string | null }): string => [c.first_name, c.last_name].filter(Boolean).join(' ');
 
 // ---------- 1. Google Contacts -> fiches ----------
-async function importContacts(res) {
-  let pageToken, created = 0, updated = 0, photos = 0;
-  const photoErrors = [];
-  const local = () => all('SELECT * FROM contacts');
+async function importContacts(res: SyncResult): Promise<void> {
+  let pageToken: string | undefined, created = 0, updated = 0, photos = 0;
+  const photoErrors: string[] = [];
+  const local = () => all<Contact>('SELECT * FROM contacts');
   do {
     const url = 'https://people.googleapis.com/v1/people/me/connections?' + new URLSearchParams({
       personFields: 'names,emailAddresses,phoneNumbers,birthdays,photos,nicknames', pageSize: '500', ...(pageToken ? { pageToken } : {}),
@@ -134,12 +162,12 @@ async function importContacts(res) {
       if (!nm?.givenName && !nm?.familyName && !nm?.displayName) continue;
       const first = nm.givenName || nm.displayName || '';
       const last = nm.familyName || '';
-      const emails = (p.emailAddresses || []).map((e) => e.value.toLowerCase());
+      const emails: string[] = (p.emailAddresses || []).map((e: Json) => e.value.toLowerCase());
       const phone = p.phoneNumbers?.[0]?.value || null;
-      const b = (p.birthdays || []).find((x) => x.date?.month && x.date?.day)?.date;
-      const photo = (p.photos || []).find((x) => x.metadata?.primary && !x.default) || null;
+      const b = (p.birthdays || []).find((x: Json) => x.date?.month && x.date?.day)?.date;
+      const photo = (p.photos || []).find((x: Json) => x.metadata?.primary && !x.default) || null;
       const rows = local();
-      let c = rows.find((r) => r.google_resource === p.resourceName)
+      let c: Contact | undefined = rows.find((r) => r.google_resource === p.resourceName)
         || rows.find((r) => emails.length && emailsOf(r).some((e) => emails.includes(e)))
         || rows.find((r) => norm(nameOf(r)) === norm(`${first} ${last}`));
       if (!c) {
@@ -148,10 +176,10 @@ async function importContacts(res) {
           birth_month: b?.month ?? null, birth_day: b?.day ?? null, birth_year: b?.year ?? null,
           nickname: p.nicknames?.[0]?.value ?? null, google_resource: p.resourceName,
         });
-        c = get('SELECT * FROM contacts WHERE id=?', id);
+        c = get<Contact>('SELECT * FROM contacts WHERE id=?', id)!;
         created++;
       } else {
-        const patch = {};
+        const patch: Record<string, string | number | null> = {};
         if (!c.google_resource) patch.google_resource = p.resourceName;
         const merged = [...new Set([...emailsOf(c), ...emails])];
         if (merged.length !== emailsOf(c).length) patch.email = merged.join(', ');
@@ -165,7 +193,7 @@ async function importContacts(res) {
           const r = await fetch(photo.url.replace(/=s\d+$/, '=s400'));
           if (r.ok) { savePhoto(c.id, Buffer.from(await r.arrayBuffer())); photos++; }
           else photoErrors.push(`${first} : HTTP ${r.status}`);
-        } catch (e) { photoErrors.push(`${first} : ${e.message}`); }
+        } catch (e) { photoErrors.push(`${first} : ${(e as Error).message}`); }
       }
     }
     pageToken = data?.nextPageToken;
@@ -175,25 +203,25 @@ async function importContacts(res) {
 }
 
 // ---------- agenda -> visites ----------
-function eventDate(e) {
+function eventDate(e: Json): string | null {
   if (e.start?.date) return e.start.date;
   return e.start?.dateTime ? ymd(new Date(e.start.dateTime)) : null;
 }
-function eventEnded(e) {
+function eventEnded(e: Json): boolean {
   if (e.start?.date) return e.start.date <= ymd(today());
   return e.end?.dateTime ? new Date(e.end.dateTime) <= new Date() : false;
 }
 
-async function pullEvents(res) {
+async function pullEvents(res: SyncResult): Promise<void> {
   const o = options();
-  const contacts = all('SELECT * FROM contacts');
-  const byEmail = new Map();
+  const contacts = all<Contact>('SELECT * FROM contacts');
+  const byEmail = new Map<string, Contact>();
   for (const c of contacts) for (const e of emailsOf(c)) byEmail.set(e, c);
   const named = contacts.filter((c) => c.last_name && c.first_name).map((c) => ({ c, n: norm(nameOf(c)) }));
   const ignored = new Set(all('SELECT * FROM ignored_events').map((r) => `${r.contact_id}:${r.google_event_id}`));
   const pendingDel = new Set(all('SELECT event_id FROM pending_deletes').map((r) => r.event_id));
   const timeMin = new Date(Date.now() - o.lookbackDays * 864e5).toISOString();
-  let pageToken, imported = 0, updated = 0, removed = 0;
+  let pageToken: string | undefined, imported = 0, updated = 0, removed = 0;
   for (const v of all(`SELECT id, note FROM visits WHERE source='google'`)) {
     if (BIRTHDAY_RE.test(v.note || '')) { run('DELETE FROM visits WHERE id=?', v.id); removed++; }
   }
@@ -226,9 +254,9 @@ async function pullEvents(res) {
       if (!date || !eventEnded(e)) continue;
       const attendees = e.attendees || [];
       if (attendees.length > o.maxAttendees) continue;
-      if (attendees.some((a) => a.self && a.responseStatus === 'declined')) continue;
-      const matched = new Map();
-      for (const a of attendees) {
+      if (attendees.some((a: Json) => a.self && a.responseStatus === 'declined')) continue;
+      const matched = new Map<number, Contact>();
+      for (const a of attendees as Json[]) {
         if (a.self || !a.email) continue;
         const c = byEmail.get(a.email.toLowerCase());
         if (c) matched.set(c.id, c);
@@ -251,19 +279,19 @@ async function pullEvents(res) {
 
 // ---------- orchestration ----------
 let running = false;
-export async function syncAll() {
+export async function syncAll(): Promise<SyncResult> {
   if (running) throw new Error('Une synchro est déjà en cours.');
   running = true;
   const o = options();
-  const res = { errors: [], started: new Date().toISOString() };
+  const res: SyncResult = { errors: [], started: new Date().toISOString() };
   try {
-    const steps = [
+    const steps: [boolean, (r: SyncResult) => Promise<void>, string][] = [
       [o.importContacts, importContacts, 'Contacts'],
       [o.pullEvents, pullEvents, 'Agenda → visites'],
     ];
     for (const [on, fn, label] of steps) {
       if (!on) continue;
-      try { await fn(res); } catch (e) { res.errors.push(`${label} : ${e.message}`); }
+      try { await fn(res); } catch (e) { res.errors.push(`${label} : ${(e as Error).message}`); }
     }
   } finally { running = false; }
   save({ last_sync: new Date().toISOString(), last_result: res });

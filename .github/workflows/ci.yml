@@ -17,4 +17,5 @@ jobs:
       - run: npm ci
       # Vulnérabilités dans ce qui part en production (les outils de dev sont suivis par Dependabot).
       - run: npm audit --omit=dev --audit-level=moderate
+      - run: npm run typecheck
       - run: npm run coverage
