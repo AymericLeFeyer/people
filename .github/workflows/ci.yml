@@ -1,31 +1,44 @@
 name: CI
 
-# Lance la suite de tests sur chaque pull request.
+# Toute la suite de tests, sur chaque pull request et sur main (pour le badge du README).
+# Le résumé (tests, couverture) s'affiche sur la page de chaque exécution.
 on:
   pull_request:
+  push:
+    branches: [main]
 
 jobs:
   test:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+          cache: npm
       - run: npm ci
       # Vulnérabilités dans ce qui part en production (les outils de dev sont suivis par Dependabot).
       - run: npm audit --omit=dev --audit-level=moderate
       - run: npm run typecheck
-      - run: npm run coverage
+      - run: npm run coverage 2>&1 | tee test-output.txt
       - run: npm run build
       # Parcours réels dans un navigateur, sur l'interface compilée.
       - run: npx playwright install --with-deps chromium
       - run: npm run e2e
+      - name: Résumé
+        if: always()
+        run: node --disable-warning=ExperimentalWarning scripts/ci-summary.ts >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
-        if: failure()
+        if: always()
         with:
-          name: playwright-traces
-          path: e2e/test-results
-          retention-days: 7
+          name: rapports-de-tests
+          path: |
+            coverage/
+            e2e/report/
+            e2e/test-results/
+          retention-days: 14

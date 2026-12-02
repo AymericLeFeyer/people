@@ -25,7 +25,7 @@ function Sketch({ children, className, viewBox }: { children: ReactNode; classNa
 /** Houx, sapin et étoile, en haut à droite de la page Noël. */
 export function ChristmasSketch() {
   return (
-    <Sketch viewBox="0 0 360 220" className="-right-2 -top-6 hidden w-[300px] opacity-70 sm:block lg:w-[360px]">
+    <Sketch viewBox="0 0 360 220" className="-top-3 right-[230px] hidden w-[210px] opacity-80 lg:block">
       {/* sapin */}
       <g className="stroke-holly" strokeWidth="1.6">
         <path d="M262 40 L230 96 L246 94 L218 140 L238 137 L206 186 L320 186 L288 137 L308 140 L280 94 L296 96 Z" />

@@ -11,7 +11,7 @@ export default defineConfig({
   workers: 1,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,
-  reporter: process.env.CI ? 'github' : 'list',
+  reporter: process.env.CI ? [['github'], ['json', { outputFile: 'results.json' }], ['html', { open: 'never', outputFolder: 'report' }]] : 'list',
   use: { baseURL: `http://127.0.0.1:${port}`, locale: 'fr-FR', timezoneId: 'Europe/Paris', trace: 'retain-on-failure' },
   projects: [
     { name: 'bureau', use: { ...devices['Desktop Chrome'], channel }, testIgnore: /mobile/ },

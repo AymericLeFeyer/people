@@ -9,12 +9,13 @@
     "dev": "node --disable-warning=ExperimentalWarning --watch server/index.ts",
     "test": "node --disable-warning=ExperimentalWarning --test \"test/**/*.test.ts\"",
     "demo": "DATA_DIR=./data-demo node --disable-warning=ExperimentalWarning server/seed.ts && DATA_DIR=./data-demo PORT=3100 node --disable-warning=ExperimentalWarning server/index.ts",
-    "coverage": "c8 --check-coverage --lines 90 --reporter=text --include \"server/**\" --include \"shared/**\" --exclude \"server/seed.ts\" npm test",
+    "coverage": "c8 --check-coverage --lines 90 --reporter=text --reporter=json-summary --include \"server/**\" --include \"shared/**\" --exclude \"server/seed.ts\" npm test",
     "typecheck": "tsc -p . && tsc -p test && tsc -p web && tsc -p e2e",
     "hash-password": "node --disable-warning=ExperimentalWarning server/hash-password.ts",
     "dev:web": "vite --config web/vite.config.ts",
     "build": "vite build --config web/vite.config.ts",
-    "e2e": "playwright test -c e2e"
+    "e2e": "playwright test -c e2e",
+    "screenshots": "npm run build && node --disable-warning=ExperimentalWarning scripts/screenshots.ts"
   },
   "engines": {
     "node": ">=24"

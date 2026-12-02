@@ -1,64 +1,157 @@
+<div align="center">
+
+<img src="web/public/people.svg" alt="" width="72" />
+
 # People
 
-Suivi de tes contacts : qui tu n'as pas vu depuis longtemps, anniversaires, cadeaux (Noël / anniversaires, groupés, reçus), synchro Google Agenda & Contacts.
+**Ne laisse plus filer les gens qui comptent.**<br/>
+Qui tu n’as pas vu depuis trop longtemps, les anniversaires qui approchent, et des Noëls sans oubli ni prise de tête.
 
-## Lancer
+[![CI](https://github.com/aymericlefeyer/people/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/aymericlefeyer/people/actions/workflows/ci.yml)
+[![Image Docker](https://github.com/aymericlefeyer/people/actions/workflows/release.yml/badge.svg?branch=main)](https://github.com/aymericlefeyer/people/actions/workflows/release.yml)
+![Node ≥ 24](https://img.shields.io/badge/node-%E2%89%A5%2024-417e38?logo=nodedotjs&logoColor=white)
+![TypeScript](https://img.shields.io/badge/TypeScript-strict-2b4593?logo=typescript&logoColor=white)
+![Auto-hébergé](https://img.shields.io/badge/auto--h%C3%A9berg%C3%A9-SQLite%20%2B%20Docker-2f7a4d?logo=docker&logoColor=white)
+
+<br/>
+
+<img src=".github/assets/accueil.png" alt="Accueil : contacts à revoir, anniversaires des 30 prochains jours et compte à rebours de Noël" width="900" />
+
+</div>
+
+## Ce que ça fait
+
+<table>
+<tr>
+<td width="50%" valign="top">
+
+### 🤝 Garder le contact
+Chaque groupe (famille proche, amis, connaissances…) a son **seuil** : au-delà, la personne passe dans « À revoir », triée par retard. Une visite ou un simple coup de fil se note en un clic, et l’agenda Google peut les remplir tout seul.
+
+</td>
+<td width="50%" valign="top">
+
+### 🎂 Anniversaires
+Les 90 prochains jours, avec l’état du cadeau (à trouver, idée, commandé, offert), ce que tu as déjà offert et ce que la personne aime.
+
+</td>
+</tr>
+<tr>
+<td valign="top">
+
+### 🎄 Noël, enfin organisé
+Plusieurs Noëls par an (réveillon chez les parents, Noël entre amis…), avec leurs invités. Coût pour toi, déjà dépensé, reste à dépenser, et qui n’a pas encore d’idée.
+
+</td>
+<td valign="top">
+
+### 💸 Cadeaux à plusieurs
+Un cadeau commun pour plusieurs personnes, des parts égales ou fixées, qui a payé, qui a remboursé. La page **Soldes** fait les comptes, au centime près.
+
+</td>
+</tr>
+</table>
+
+<img src=".github/assets/noel.png" alt="Page Noël : indicateurs de budget, avancement et cadeaux par invité" width="100%" />
+
+<table>
+<tr>
+<td width="50%"><img src=".github/assets/anniversaires.png" alt="Anniversaires des 90 prochains jours" /></td>
+<td width="50%"><img src=".github/assets/contacts.png" alt="Liste des contacts avec groupes et dernière visite" /></td>
+</tr>
+<tr>
+<td><img src=".github/assets/calendrier-sombre.png" alt="Calendrier du mois en thème sombre" /></td>
+<td><img src=".github/assets/soldes-sombre.png" alt="Soldes des cadeaux groupés en thème sombre" /></td>
+</tr>
+</table>
+
+### 📱 Pensé pour le téléphone
+
+<table>
+<tr>
+<td width="33%"><img src=".github/assets/mobile-accueil.png" alt="Accueil sur mobile" /></td>
+<td width="33%"><img src=".github/assets/mobile-noel.png" alt="Noël sur mobile" /></td>
+<td width="33%"><img src=".github/assets/mobile-cadeau.png" alt="Saisie d’un cadeau groupé sur mobile" /></td>
+</tr>
+</table>
+
+Barre de navigation en bas, formulaires en feuille glissante, thème clair, sombre ou celui du système. L’app s’installe sur l’écran d’accueil.
+
+### Et aussi
+
+- **Google Agenda & Contacts**, en lecture seule : les contacts (nom, email, téléphone, anniversaire, photo) sont importés sans écraser ce que tu as saisi, et un événement passé avec quelqu’un devient une visite.
+- **Calendrier** du mois : anniversaires (avec l’état du cadeau) et Noëls.
+- **Historique** de tout ce que tu as offert et reçu, année par année.
+- **Sauvegardes** automatiques chaque jour (les 7 dernières), et avant chaque import, restauration ou mise à jour. Téléchargeables, restaurables, supprimables.
+- **Export / import** en un fichier, photos comprises, pour changer de machine.
+
+## Testé à chaque modification
+
+Chaque pull request et chaque commit sur `main` passent toute la suite. Le badge **CI** en haut de page donne l’état actuel ; la page de chaque exécution affiche le détail (tests réussis, couverture), avec les rapports en pièce jointe.
+
+| Suite | Ce qui est vérifié | Dernier passage |
+|---|---|---|
+| Types | serveur, tests et interface en TypeScript strict | ✅ |
+| API, logique, migrations | le vrai serveur, lancé dans un dossier vide et interrogé en HTTP ; entrées farfelues générées au hasard ; mise à jour des bases et des exports d’anciennes versions ; synchro Google contre un faux Google | ✅ 164 tests, 95,8 % des lignes |
+| Navigateur (Playwright) | connexion, contact, cadeau groupé jusqu’aux soldes, Noël avec invité, thème, navigation mobile, aucune page qui déborde sur téléphone | ✅ 8 parcours |
+| Dépendances | `npm audit` sur ce qui part en production | ✅ |
+
+La sécurité est testée comme le reste : mot de passe obligatoire dès que l’app est exposée, blocage progressif après des essais ratés, cookie de session protégé, requêtes venant d’un autre site refusées, fichiers importés et photos vérifiés, en-têtes de sécurité (CSP stricte), aucun détail d’erreur interne envoyé au navigateur.
+
+## Installer
+
+### Docker / Portainer
+
+L’image est construite par la CI et publiée sur GHCR. Crée une stack à partir de [`docker-compose.yml`](docker-compose.yml) et renseigne :
+
+| Variable | Rôle |
+|---|---|
+| `PEOPLE_PASSWORD_HASH` | Empreinte du mot de passe (recommandé) : `docker run --rm -it ghcr.io/aymericlefeyer/people node server/hash-password.ts` |
+| `PEOPLE_PASSWORD` | Ou le mot de passe en clair (accepté, avec un avertissement) |
+| `PUBLIC_URL` | Adresse publique en `https://…` (cookie sécurisé, retour de connexion Google) |
+| `TZ` | Fuseau horaire (défaut `Europe/Paris`) |
+| `WEB_PORT` | Port exposé (défaut `3000`) |
+
+Sans mot de passe, l’image refuse de démarrer. Après 5 essais ratés, la connexion est bloquée 30 s, puis un délai qui double jusqu’à 15 min ; changer le mot de passe déconnecte toutes les sessions. Les données (base SQLite, photos, sauvegardes) vivent dans le volume `people-data`.
+
+Pour construire l’image soi-même : `docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build`.
+
+### En local
 
 ```bash
 npm install
 npm run build        # compile l'interface dans dist/
 npm start            # http://localhost:3000   (Node ≥ 24)
-npm run demo         # même chose avec des données fictives, sur http://localhost:3100
+npm run demo         # avec des données fictives, sur http://localhost:3100
 ```
 
-Pour travailler sur l'interface (React + Vite, dans `web/`), lance le serveur (`npm run dev`) et, à côté, `npm run dev:web` : l'interface se recharge à chaque modification, sur http://localhost:5173, et appelle l'API du port 3000.
+En local, l’app n’écoute que sur `127.0.0.1` et peut tourner sans mot de passe. Les données sont dans `data/`. Au démarrage, une base d’une version précédente est mise à jour automatiquement, après une sauvegarde.
 
-Les données sont dans `data/` (SQLite + photos) : copie ce dossier pour sauvegarder.
+### Google Agenda & Contacts
 
-Au démarrage, une base d'une version précédente est mise à jour automatiquement, après une sauvegarde (origine « migration »). Les exports et sauvegardes d'une version précédente restent importables et restaurables.
+Il faut ton propre client OAuth Google (gratuit, quelques minutes) : les étapes, avec l’adresse de redirection à copier, sont dans **Admin**. L’accès est en lecture seule : rien n’est jamais écrit dans ton agenda.
 
-En local (`npm start`), l'app n'écoute que sur `127.0.0.1` et peut tourner sans mot de passe.
-
-## Déployer (Docker / Portainer)
-
-Variables d'environnement de la stack (`docker-compose.yml`) :
-
-| Variable | Rôle |
-|---|---|
-| `PEOPLE_PASSWORD_HASH` | **Obligatoire.** Empreinte du mot de passe, générée avec `docker run --rm -it ghcr.io/aymericlefeyer/people node server/hash-password.ts` |
-| `PUBLIC_URL` | Adresse publique en `https://…` (cookie sécurisé, redirection OAuth Google) |
-| `TZ` | Fuseau horaire (défaut `Europe/Paris`) |
-
-Sans mot de passe, l'image refuse de démarrer. `PEOPLE_PASSWORD` (en clair) est aussi accepté, avec un avertissement. Changer le mot de passe déconnecte toutes les sessions. Après 5 essais ratés, la connexion est bloquée 30 s, puis un délai qui double jusqu'à 15 min.
-
-## Fonctionnement
-
-- **Groupes** : au départ Famille proche, Amis proches, Famille, Amis, Connaissances ; on peut en créer, les renommer, les réordonner ou les supprimer (leurs contacts restent, sans groupe). Chaque groupe a son seuil (en jours).
-- **Override** : sur une fiche, « Fréquence perso » remplace le seuil du groupe pour cette personne.
-- **À revoir** (dashboard) : contacts dont la dernière visite dépasse le seuil, triés par retard relatif.
-- **Cadeaux** : par fiche, on indique si on offre un cadeau d'anniversaire et/ou de Noël. Un cadeau peut être pour plusieurs personnes. Il a un statut (idée → commandé → reçu → emballé → offert, avec les dates de commande et de réception), peut être **groupé** (une part par co-donateur, à montant fixé ou à parts égales, et un payeur), et on garde aussi ce qu'on a **reçu**.
-- **Soldes** : pour les cadeaux groupés avec un payeur, ce que chacun me doit et ce que je dois ; un nom saisi en texte peut être rattaché à une fiche plus tard.
-- **Noëls** : un Noël est un événement (date, libellé) avec ses invités ; on peut déplacer un invité, fusionner deux Noëls, ou reprendre ceux de l'an dernier.
-- **Dashboard** : anniversaires des 30 prochains jours avec l'état du cadeau ; en novembre/décembre, une zone **Noël** (`/?noel=1` pour la forcer le reste de l'année).
-
-## Google (Admin → Google Agenda & Contacts)
-
-Il faut créer ton propre client OAuth (gratuit) : les étapes sont détaillées dans la page Admin.
-
-| Sens | Quoi |
-|---|---|
-| Google → ici | Contacts (nom, email, tél., anniversaire, photo) ; événements passés dont un invité a l'email d'une fiche (ou dont le titre contient son nom complet) → visites |
-| Ici → Google | rien : l'accès à l'agenda est en lecture seule |
-
-
-## Tests
+## Développer
 
 ```bash
-npm run typecheck    # serveur, tests et interface
-npm test             # API, logique et migrations (npm run coverage : avec le seuil de couverture)
-npm run build && npm run e2e   # parcours dans un vrai navigateur
+npm run dev          # serveur, relancé à chaque modification (port 3000)
+npm run dev:web      # interface avec rechargement instantané, sur http://localhost:5173
 ```
 
-Les tests d'API lancent le vrai serveur dans un dossier temporaire et passent par HTTP ; la synchro Google est testée avec un faux Google, sans réseau.
+| Dossier | Contenu |
+|---|---|
+| `server/` | API HTTP sans framework, SQLite intégré à Node (`node:sqlite`), validation zod |
+| `shared/` | types, schémas et calculs communs au serveur et à l’interface |
+| `web/` | interface React + Vite + Tailwind, composants Radix (dialogues et menus accessibles) |
+| `test/` | tests d’API, de logique et de migrations (`node:test`) |
+| `e2e/` | parcours Playwright sur l’interface compilée |
 
-Les tests de bout en bout (`e2e/`, Playwright) servent l'interface compilée sur une base vide. Sans navigateur Playwright installé, utilise celui de la machine : `PW_CHANNEL=msedge npm run e2e` (ou `chrome`), sinon `npx playwright install chromium`.
+```bash
+npm run typecheck    # tout le TypeScript
+npm test             # API, logique, migrations (npm run coverage : avec le seuil de 90 %)
+npm run build && npm run e2e
+```
+
+Sans navigateur Playwright installé, utilise celui de la machine : `PW_CHANNEL=msedge npm run e2e` (ou `chrome`), sinon `npx playwright install chromium`.
+
+Les captures de ce README se refont avec `npm run screenshots` (mêmes options de navigateur), sur les données de démonstration.
