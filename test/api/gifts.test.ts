@@ -122,7 +122,7 @@ describe('dates de Noël', () => {
     const x = (await s.api('POST', '/api/christmases', { contact_id: bob.id, year: 2026, date: '2026-12-24' })).body;
     const r = await s.api('PUT', `/api/christmases/${x.id}`, { date: '2026-12-26', label: 'Lendemain' });
     assert.equal(r.status, 200);
-    assert.deepEqual([r.body.date, r.body.label, r.body.contact_id], ['2026-12-26', 'Lendemain', bob.id]);
+    assert.deepEqual([r.body.date, r.body.label, r.body.guest_ids], ['2026-12-26', 'Lendemain', [bob.id]]);
     assert.equal((await s.api('PUT', '/api/christmases/999999', { date: '2026-12-26' })).status, 404);
   });
 

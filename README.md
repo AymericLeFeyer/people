@@ -11,6 +11,8 @@ npm run demo         # même chose avec des données fictives, sur http://localh
 
 Les données sont dans `data/` (SQLite + photos) : copie ce dossier pour sauvegarder.
 
+Au démarrage, une base d'une version précédente est mise à jour automatiquement, après une sauvegarde (origine « migration »). Les exports et sauvegardes d'une version précédente restent importables et restaurables.
+
 En local (`npm start`), l'app n'écoute que sur `127.0.0.1` et peut tourner sans mot de passe.
 
 ## Déployer (Docker / Portainer)
@@ -27,10 +29,12 @@ Sans mot de passe, l'image refuse de démarrer. `PEOPLE_PASSWORD` (en clair) est
 
 ## Fonctionnement
 
-- **Groupes** : Famille proche, Amis proches, Famille, Amis, Connaissances. Le seuil (en jours) de chaque groupe se règle dans **Admin**.
+- **Groupes** : au départ Famille proche, Amis proches, Famille, Amis, Connaissances ; on peut en créer, les renommer, les réordonner ou les supprimer (leurs contacts restent, sans groupe). Chaque groupe a son seuil (en jours).
 - **Override** : sur une fiche, « Fréquence perso » remplace le seuil du groupe pour cette personne.
 - **À revoir** (dashboard) : contacts dont la dernière visite dépasse le seuil, triés par retard relatif.
-- **Cadeaux** : par fiche, on indique si on offre un cadeau d'anniversaire et/ou de Noël. Chaque cadeau a un statut (idée → commandé → reçu → emballé → offert), peut être **groupé** (co-donateurs + ma part), et on garde aussi ce qu'on a **reçu**.
+- **Cadeaux** : par fiche, on indique si on offre un cadeau d'anniversaire et/ou de Noël. Un cadeau peut être pour plusieurs personnes. Il a un statut (idée → commandé → reçu → emballé → offert, avec les dates de commande et de réception), peut être **groupé** (une part par co-donateur, à montant fixé ou à parts égales, et un payeur), et on garde aussi ce qu'on a **reçu**.
+- **Soldes** : pour les cadeaux groupés avec un payeur, ce que chacun me doit et ce que je dois ; un nom saisi en texte peut être rattaché à une fiche plus tard.
+- **Noëls** : un Noël est un événement (date, libellé) avec ses invités ; on peut déplacer un invité, fusionner deux Noëls, ou reprendre ceux de l'an dernier.
 - **Dashboard** : anniversaires des 30 prochains jours avec l'état du cadeau ; en novembre/décembre, une zone **Noël** (`/?noel=1` pour la forcer le reste de l'année).
 
 ## Google (Admin → Google Agenda & Contacts)

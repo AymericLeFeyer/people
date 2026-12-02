@@ -44,12 +44,13 @@ export const isDate = (s: unknown): s is string => {
   return mo >= 1 && mo <= 12 && d >= 1 && d <= daysInMonth(y, mo);
 };
 export const date = text.refine((s) => isDate(s), 'Date invalide').transform((s) => s as string);
+/** Date facultative : vide = null. */
+export const optionalDate = text.refine((s) => s === null || isDate(s), 'Date invalide');
 
 /** Valeur parmi une liste, sinon la valeur par défaut. */
 export const oneOf = <T extends string>(values: readonly T[], fallback: T) =>
   z.unknown().transform((v): T => (values.includes(v as T) ? (v as T) : fallback));
 
-export const CATEGORY_KEYS = ['famille_proche', 'amis_proches', 'famille', 'amis', 'connaissances'] as const;
 export const GIFT_STATUSES = ['idea', 'ordered', 'received', 'wrapped', 'given'] as const;
 export const OCCASIONS = ['birthday', 'christmas', 'other'] as const;
 
@@ -66,7 +67,7 @@ export const contactShape = {
   birth_month: integer.refine((n) => n === null || (n >= 1 && n <= 12), 'Mois invalide'),
   birth_day: integer.refine((n) => n === null || (n >= 1 && n <= 31), 'Jour invalide'),
   birth_year: integer.refine((n) => n === null || (n >= 1850 && n <= new Date().getFullYear()), 'Année de naissance invalide'),
-  category: z.unknown().transform((v) => ((CATEGORY_KEYS as readonly unknown[]).includes(v) ? (v as (typeof CATEGORY_KEYS)[number]) : null)),
+  group_id: integer.transform((n) => n || null),
   freq_days: positiveInt,
   track: z.unknown().transform((v): 0 | 1 => (v === undefined ? 1 : flag.parse(v))),
   gift_birthday: flag,
@@ -75,25 +76,43 @@ export const contactShape = {
 };
 
 export const giftShape = {
-  contact_id: integer,
   direction: oneOf(['given', 'received'] as const, 'given'),
   occasion: oneOf(OCCASIONS, 'other'),
   year,
   status: z.unknown().transform((v) => (v === 'bought' ? 'ordered' : (GIFT_STATUSES as readonly unknown[]).includes(v) ? (v as (typeof GIFT_STATUSES)[number]) : 'given')),
   description: text,
   price: amount,
-  my_share: amount,
   christmas_id: integer.transform((n) => n || null),
+  note: text,
+  ordered_at: optionalDate,
+  received_at: optionalDate,
+};
+
+/** Ancienne façon de décrire un cadeau groupé (encore acceptée). */
+export const legacyGroupShape = {
   is_group: flag,
   co_givers: text,
-  note: text,
+  my_share: amount,
+};
+
+export const shareShape = {
+  is_me: flag,
+  contact_id: integer.transform((n) => n || null),
+  name: text,
+  amount,
+  is_payer: flag,
+  paid_back: flag,
 };
 
 export const christmasShape = {
-  contact_id: integer,
   year,
   date,
   label: text,
+};
+
+export const groupShape = {
+  label: text,
+  days: positiveInt,
 };
 
 export const visitCreate = {

@@ -1,13 +1,6 @@
-import { all, getSetting } from './db.ts';
-import type { CategoryKey, Contact, ContactView, Gift, GiftEntry, GiftInfo, Christmas, ChristmasSummary, NextBirthday, Occasion } from '../shared/types.ts';
-
-export const CATEGORIES: { key: CategoryKey; label: string; default_days: number }[] = [
-  { key: 'famille_proche', label: 'Famille proche', default_days: 30 },
-  { key: 'amis_proches', label: 'Amis proches', default_days: 30 },
-  { key: 'famille', label: 'Famille', default_days: 90 },
-  { key: 'amis', label: 'Amis', default_days: 90 },
-  { key: 'connaissances', label: 'Connaissances', default_days: 180 },
-];
+import { all } from './db.ts';
+import { giftsWhere, personGifts } from './gifts.ts';
+import type { Contact, ContactView, Gift, GiftEntry, GiftInfo, Group, Christmas, ChristmasSummary, NextBirthday, Occasion, BirthdayGiftState } from '../shared/types.ts';
 
 // ---------- dates ----------
 export const pad = (n: number): string => String(n).padStart(2, '0');
@@ -30,14 +23,13 @@ export function nextBirthday(c: { birth_month?: number | null; birth_day?: numbe
   return null;
 }
 
-// ---------- seuils ----------
-export function thresholds(): Record<CategoryKey, number | null> {
-  const s = getSetting<Record<string, number | null>>('thresholds', {}) ?? {};
-  return Object.fromEntries(CATEGORIES.map((c) => [c.key, s[c.key] !== undefined ? s[c.key] : c.default_days])) as Record<CategoryKey, number | null>;
-}
+// ---------- groupes ----------
+export const groupList = (): Group[] => all<Group>(`SELECT g.*, (SELECT COUNT(*) FROM contacts c WHERE c.group_id = g.id) AS count
+  FROM groups g ORDER BY g.position, g.id`);
+const groupMap = () => new Map(groupList().map((g) => [g.id, g]));
 
 export function contactRows({ withHidden = false } = {}): ContactView[] {
-  const th = thresholds();
+  const th = groupMap();
   const t = today();
   const rows = all<ContactRow>(`
     SELECT c.*, v.last_visit, v.last_seen, v.last_news, COALESCE(v.visit_count,0) AS visit_count
@@ -51,11 +43,11 @@ export function contactRows({ withHidden = false } = {}): ContactView[] {
 
 type ContactRow = Contact & { last_visit: string | null; last_seen: string | null; last_news: string | null; visit_count?: number };
 
-export function decorate(c: ContactRow, th = thresholds(), t: Date = today()): ContactView {
-  const catDays = c.category ? th[c.category] : null;
+export function decorate(c: ContactRow, groups = groupMap(), t: Date = today()): ContactView {
+  const groupDays = c.group_id ? groups.get(c.group_id)?.days : null;
   let threshold: number | null = null, source: ContactView['threshold_source'] = null;
   if (c.freq_days) { threshold = c.freq_days; source = 'override'; }
-  else if (catDays) { threshold = catDays; source = 'category'; }
+  else if (groupDays) { threshold = groupDays; source = 'group'; }
   const days_since = c.last_visit ? diffDays(parseYmd(c.last_visit), t) : null;
   const tracked = !!c.track && !!threshold;
   const overdue = tracked && (days_since === null || days_since > threshold!);
@@ -69,10 +61,23 @@ export function decorate(c: ContactRow, th = thresholds(), t: Date = today()): C
 }
 
 // ---------- cadeaux ----------
+export const christmasesWhere = (where: string, ...p: (string | number)[]): Christmas[] => {
+  const xs = all<Omit<Christmas, 'guest_ids'>>(`SELECT x.* FROM christmases x WHERE ${where} ORDER BY x.date, x.id`, ...p);
+  if (!xs.length) return [];
+  const guests = new Map<number, number[]>();
+  for (const g of all<{ christmas_id: number; contact_id: number }>(`SELECT christmas_id, contact_id FROM christmas_guests
+    WHERE christmas_id IN (${xs.map(() => '?').join(',')}) ORDER BY contact_id`, ...xs.map((x) => x.id))) {
+    if (!guests.has(g.christmas_id)) guests.set(g.christmas_id, []);
+    guests.get(g.christmas_id)!.push(g.contact_id);
+  }
+  return xs.map((x) => ({ ...x, guest_ids: guests.get(x.id) || [] }));
+};
+
 export function giftInfo(contactId: number, occasion: Occasion, year: number): GiftInfo {
-  const given = all<Gift>(`SELECT * FROM gifts WHERE contact_id=? AND direction='given' AND occasion=? ORDER BY year DESC, id DESC`, contactId, occasion);
-  const received = all<Gift>(`SELECT * FROM gifts WHERE contact_id=? AND direction='received' ORDER BY year DESC, id DESC LIMIT 3`, contactId);
-  const christmases = occasion === 'christmas' ? all<Christmas>('SELECT * FROM christmases WHERE contact_id=? AND year=? ORDER BY date, id', contactId, year) : [];
+  const given = personGifts(contactId, "g.direction='given' AND g.occasion=?", occasion);
+  const received = personGifts(contactId, "g.direction='received'").slice(0, 3);
+  const christmases = occasion === 'christmas'
+    ? christmasesWhere('x.year=? AND x.id IN (SELECT christmas_id FROM christmas_guests WHERE contact_id=?)', year, contactId) : [];
   return {
     christmases,
     current: given.filter((g) => g.year === year),
@@ -81,26 +86,30 @@ export function giftInfo(contactId: number, occasion: Occasion, year: number): G
   };
 }
 
+const EMPTY_INFO: GiftInfo = { christmases: [], current: [], last_given: null, received: [] };
+
 export function birthdayGifts(days: number): GiftEntry[] {
-  const t = today();
   return contactRows()
     .filter((c) => c.next_birthday && c.next_birthday.days <= days)
     .sort((a, b) => a.next_birthday!.days - b.next_birthday!.days)
-    .map((c) => ({ contact: c, ...(c.gift_birthday ? giftInfo(c.id, 'birthday', c.next_birthday!.year) : { christmases: [], current: [], last_given: null, received: [] }) }));
+    .map((c) => ({ contact: c, ...(c.gift_birthday ? giftInfo(c.id, 'birthday', c.next_birthday!.year) : EMPTY_INFO) }));
 }
 
-const catOrder: Record<string, number> = Object.fromEntries(CATEGORIES.map((c, i) => [c.key, i]));
 export function christmasGifts(year: number): GiftEntry[] {
-  const withGift = new Set(all<{ contact_id: number }>(`SELECT DISTINCT contact_id FROM gifts WHERE occasion='christmas' AND direction='given' AND year=?`, year).map((r) => r.contact_id));
-  for (const r of all<{ contact_id: number }>('SELECT DISTINCT contact_id FROM christmases WHERE year=?', year)) withGift.add(r.contact_id);
+  const involved = new Set(all<{ id: number }>(`SELECT gp.contact_id AS id FROM gift_people gp JOIN gifts g ON g.id = gp.gift_id
+      WHERE g.occasion='christmas' AND g.direction='given' AND g.year=?
+    UNION SELECT cg.contact_id FROM christmas_guests cg JOIN christmases x ON x.id = cg.christmas_id WHERE x.year=?`, year, year).map((r) => r.id));
+  const order = new Map(groupList().map((g, i) => [g.id, i]));
+  const rank = (c: ContactView) => (c.group_id != null ? order.get(c.group_id) ?? 99 : 99);
   return contactRows()
-    .filter((c) => c.gift_christmas || withGift.has(c.id))
-    .sort((a, b) => (catOrder[a.category ?? ''] ?? 9) - (catOrder[b.category ?? ''] ?? 9) || a.name.localeCompare(b.name))
+    .filter((c) => c.gift_christmas || involved.has(c.id))
+    .sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name))
     .map((c) => ({ contact: c, ...giftInfo(c.id, 'christmas', year) }));
 }
 
-export function christmasSummary(list: GiftEntry[]): ChristmasSummary {
-  let total = 0, done = 0, wrapped = 0, received = 0, ordered = 0, idea = 0, none = 0, budget = 0;
+/** Indicateurs de Noël ; un cadeau pour plusieurs personnes n'est compté qu'une fois. */
+export function christmasSummary(list: GiftEntry[], year: number): ChristmasSummary {
+  let total = 0, done = 0, wrapped = 0, received = 0, ordered = 0, idea = 0, none = 0;
   for (const e of list) {
     if (!e.contact.gift_christmas) continue;
     total++;
@@ -112,6 +121,28 @@ export function christmasSummary(list: GiftEntry[]): ChristmasSummary {
     else if (sts.includes('idea')) idea++;
     else none++;
   }
-  for (const e of list) for (const g of e.current) budget += g.my_share ?? g.price ?? 0;
-  return { total, done, wrapped, received, ordered, idea, none, budget };
+  const gifts = new Map<number, Gift>();
+  for (const e of list) for (const g of e.current) gifts.set(g.id, g);
+  let cost = 0, spent = 0, remaining = 0, price = 0;
+  for (const g of gifts.values()) {
+    const c = g.cost_for_me ?? 0;
+    cost += c; price += g.price ?? 0;
+    if (g.status === 'idea') remaining += c; else spent += c;
+  }
+  const r = (n: number) => Math.round(n * 100) / 100;
+  const noels = all<{ n: number }>('SELECT COUNT(*) AS n FROM christmases WHERE year=?', year)[0].n;
+  return {
+    total, done, wrapped, received, ordered, idea, none, budget: r(cost),
+    noels, to_do: total, without_idea: none, cost_for_me: r(cost), spent: r(spent), remaining: r(remaining), total_price: r(price),
+  };
+}
+
+/** Où en est le cadeau d'anniversaire d'une personne pour une année donnée. */
+export function birthdayGiftState(c: Pick<Contact, 'id' | 'gift_birthday'>, year: number, gifts?: Gift[]): BirthdayGiftState {
+  if (!c.gift_birthday) return 'no_gift';
+  const list = gifts ?? giftsWhere("g.direction='given' AND g.occasion='birthday' AND g.year=? AND g.id IN (SELECT gift_id FROM gift_people WHERE contact_id=?)", year, c.id);
+  if (!list.length) return 'none';
+  if (list.some((g) => g.status === 'given')) return 'given';
+  if (list.some((g) => g.status !== 'idea')) return 'in_progress';
+  return 'idea';
 }

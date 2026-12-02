@@ -39,7 +39,7 @@ const fmtDM = (m, d) => `${d} ${MONTHS[m - 1]}`;
 const ago = (n) => n === null || n === undefined ? 'Jamais vu' : n === 0 ? "Aujourd'hui" : n === 1 ? 'Hier' : n < 60 ? `il y a ${n} j` : n < 700 ? `il y a ${Math.round(n / 30.4)} mois` : `il y a ${(n / 365).toFixed(1).replace('.', ',')} ans`;
 const inDays = (n) => (n === 0 ? "aujourd'hui" : n === 1 ? 'demain' : `dans ${n} j`);
 const todayStr = () => state.meta?.today || new Date().toISOString().slice(0, 10);
-const catLabel = (k) => state.meta.categories.find((c) => c.key === k)?.label || '';
+const catLabel = (id) => state.meta.groups.find((g) => g.id === id)?.label || '';
 const initials = (c) => ((c.first_name || '?')[0] + ((c.last_name || '')[0] || '')).toUpperCase();
 const fullName = (c) => c.name || [c.first_name, c.last_name].filter(Boolean).join(' ');
 
@@ -48,7 +48,7 @@ function avatar(c, cls = '') {
   if (c.photo) return `<img class="avatar ${cls}" src="${esc(c.photo)}" alt="" data-init="${esc(initials(c))}" data-hue="${(c.id * 67) % 360}">`;
   return `<div class="avatar ${cls}" style="background:hsl(${(c.id * 67) % 360} 45% 48%)">${esc(initials(c))}</div>`;
 }
-function catBadge(c) { return c.category ? `<span class="badge">${esc(catLabel(c.category))}</span>` : ''; }
+function catBadge(c) { return c.group_id ? `<span class="badge">${esc(catLabel(c.group_id))}</span>` : ''; }
 function seenBadge(c) {
   if (!c.tracked) return `<span class="muted small">${ago(c.days_since)}</span>`;
   const cls = c.overdue ? 'bad' : c.ratio > 0.75 ? 'warn' : 'ok';
@@ -194,7 +194,7 @@ pages.contacts = async (main) => {
       <div class="row"><button id="sel-toggle" data-act="toggle-select">☑ Sélection</button><button class="primary" data-act="new-contact">＋ Contact</button></div></div>
     <div class="toolbar">
       <input type="search" id="f-q" placeholder="Rechercher un nom, un intérêt…" value="${esc(state.filters.q)}">
-      <select id="f-cat"><option value="">Tous les groupes</option>${state.meta.categories.map((c) => `<option value="${c.key}">${esc(c.label)}</option>`).join('')}<option value="none">Sans groupe</option></select>
+      <select id="f-cat"><option value="">Tous les groupes</option>${state.meta.groups.map((g) => `<option value="${g.id}">${esc(g.label)}</option>`).join('')}<option value="none">Sans groupe</option></select>
       <select id="f-status"><option value="">Tous (hors masqués)</option><option value="overdue">À revoir</option><option value="bday">Anniversaire ≤ 30 j</option><option value="never">Jamais vus</option><option value="hidden">Masqués</option></select>
       <select id="f-sort"><option value="name">Tri : nom</option><option value="seen">Tri : vus il y a le plus longtemps</option><option value="bday">Tri : prochain anniversaire</option></select>
     </div><div id="bulk" class="bulk hide"></div><div class="cgrid" id="clist"></div>`;
@@ -204,7 +204,7 @@ pages.contacts = async (main) => {
     const list = state.contacts.filter((c) =>
       (f.status === 'hidden' ? c.hidden : !c.hidden) &&
       (!q || `${fullName(c)} ${c.nickname || ''} ${c.interests || ''}`.toLowerCase().includes(q)) &&
-      (!f.cat || (f.cat === 'none' ? !c.category : c.category === f.cat)) &&
+      (!f.cat || (f.cat === 'none' ? !c.group_id : c.group_id === +f.cat)) &&
       (!f.status || f.status === 'hidden' || (f.status === 'overdue' ? c.overdue : f.status === 'never' ? c.days_since === null : c.next_birthday && c.next_birthday.days <= 30)));
     if (f.sort === 'seen') list.sort((a, b) => (b.days_since ?? 1e9) - (a.days_since ?? 1e9));
     if (f.sort === 'bday') list.sort((a, b) => (a.next_birthday?.days ?? 1e9) - (b.next_birthday?.days ?? 1e9));
@@ -217,7 +217,7 @@ pages.contacts = async (main) => {
     const n = state.sel.size, hiddenView = state.filters.status === 'hidden';
     bar.innerHTML = `<b>${n} sélectionné${n > 1 ? 's' : ''}</b>
       <button class="small" data-act="sel-all">Tout sélectionner (${visible().length})</button><button class="small ghost" data-act="sel-none">Aucun</button>
-      <select data-change="bulk-cat" ${n ? '' : 'disabled'}><option value="">Changer de groupe…</option>${state.meta.categories.map((c) => `<option value="${c.key}">${esc(c.label)}</option>`).join('')}<option value="__none">— Sans groupe —</option></select>
+      <select data-change="bulk-cat" ${n ? '' : 'disabled'}><option value="">Changer de groupe…</option>${state.meta.groups.map((g) => `<option value="${g.id}">${esc(g.label)}</option>`).join('')}<option value="__none">— Sans groupe —</option></select>
       <select data-change="bulk-more" ${n ? '' : 'disabled'}><option value="">Autres actions…</option>
         <option value="${hiddenView ? 'unhide' : 'hide'}">${hiddenView ? '👁 Réafficher' : '🙈 Masquer'}</option>
         <option value="track:0">Ne plus suivre la fréquence</option><option value="track:1">Suivre la fréquence</option>
@@ -256,11 +256,11 @@ pages.contact = async (main, id) => {
 };
 
 function contactForm(main, data) {
-  const c = data?.contact || { first_name: '', category: '', track: 1 };
+  const c = data?.contact || { first_name: '', group_id: null, track: 1 };
   const isNew = !data;
-  const catOpts = `<option value="">— Aucun —</option>` + state.meta.categories.map((k) => `<option value="${k.key}" ${c.category === k.key ? 'selected' : ''}>${esc(k.label)} (${k.days ? `${k.days} j` : 'non suivi'})</option>`).join('');
+  const catOpts = `<option value="">— Aucun —</option>` + state.meta.groups.map((k) => `<option value="${k.id}" ${c.group_id === k.id ? 'selected' : ''}>${esc(k.label)} (${k.days ? `${k.days} j` : 'non suivi'})</option>`).join('');
   const monthOpts = `<option value="">Mois</option>` + MONTHS.map((m, i) => `<option value="${i + 1}" ${c.birth_month === i + 1 ? 'selected' : ''}>${m}</option>`).join('');
-  const groupDays = c.category ? state.meta.categories.find((k) => k.key === c.category)?.days : null;
+  const groupDays = c.group_id ? state.meta.groups.find((k) => k.id === c.group_id)?.days : null;
   const given = (data?.gifts || []).filter((g) => g.direction === 'given');
   const received = (data?.gifts || []).filter((g) => g.direction === 'received');
 
@@ -282,7 +282,7 @@ function contactForm(main, data) {
           <input name="birth_day" type="number" min="1" max="31" placeholder="Jour" value="${c.birth_day ?? ''}" style="width:80px">
           <select name="birth_month" style="width:auto;flex:1">${monthOpts}</select>
           <input name="birth_year" type="number" min="1900" max="2100" placeholder="Année (opt.)" value="${c.birth_year ?? ''}" style="width:120px"></div></div>
-        <div class="field"><label>Groupe</label><select name="category" id="cat-select">${catOpts}</select></div>
+        <div class="field"><label>Groupe</label><select name="group_id" id="cat-select">${catOpts}</select></div>
         <div class="field"><label>Fréquence perso (jours) — remplace le groupe</label>
           <input name="freq_days" type="number" min="1" value="${c.freq_days ?? ''}" placeholder="${groupDays ? `Groupe : ${groupDays} j` : 'Pas de seuil'}">
           <div class="hint">Laisse vide pour suivre le seuil du groupe.</div></div>
@@ -391,7 +391,7 @@ pages.admin = async (main, _, query) => {
     ${query.get('google') ? `<div class="card" style="margin-bottom:18px">${query.get('google') === 'ok' ? '✅ Google connecté.' : '⚠️ Connexion Google : ' + esc(query.get('google'))}</div>` : ''}
     <section class="card"><div class="card-head"><h2>⏱️ Fréquence de visite par groupe</h2></div>
       <p class="muted" style="margin-top:0">Nombre de jours maximum entre deux visites avant qu'un contact apparaisse dans « À revoir ». Vide = pas de suivi. Chaque fiche peut surcharger ce seuil.</p>
-      <form data-form="thresholds" class="cols">${settings.categories.map((c) => `<div class="field"><label>${esc(c.label)}</label><div class="row" style="gap:6px"><input type="number" min="1" name="${c.key}" value="${c.days ?? ''}" placeholder="—"><span class="muted">jours</span></div></div>`).join('')}
+      <form data-form="thresholds" class="cols">${settings.groups.map((c) => `<div class="field"><label>${esc(c.label)}</label><div class="row" style="gap:6px"><input type="number" min="1" name="${c.id}" value="${c.days ?? ''}" placeholder="—"><span class="muted">jours</span></div></div>`).join('')}
       <div class="field" style="align-self:end"><button class="primary">Enregistrer</button></div></form></section>
 
     <section class="card"><div class="card-head"><h2>🔗 Google Agenda &amp; Contacts</h2>${gs.connected ? `<span class="badge ok">Connecté${gs.email ? ' · ' + esc(gs.email) : ''}</span>` : '<span class="badge gray">Non connecté</span>'}</div>
@@ -604,14 +604,14 @@ const forms = {
     closeModal(); toast('Date enregistrée ✓'); refresh();
   },
   async thresholds(fd) {
-    await api('/api/settings/thresholds', 'PUT', Object.fromEntries([...fd.entries()]));
+    for (const [id, days] of fd.entries()) await api(`/api/groups/${id}`, 'PUT', { days });
     state.meta = await api('/api/meta'); toast('Seuils enregistrés ✓'); refresh();
   },
   async 'google-creds'(fd) { await api('/api/google/config', 'PUT', Object.fromEntries(fd.entries())); toast('Enregistré ✓'); refresh(); },
 };
 
 const changes = {
-  'bulk-cat': (el) => { if (el.value) bulk('category', el.value === '__none' ? '' : el.value); },
+  'bulk-cat': (el) => { if (el.value) bulk('group', el.value === '__none' ? null : +el.value); },
   'bulk-more': (el) => {
     const [a, v] = el.value.split(':'); if (!a) return;
     if (a === 'delete' && !confirm(`Supprimer définitivement ${state.sel.size} contact(s) avec leurs visites et cadeaux ?\n(Pour juste les écarter, utilise « Masquer ».)`)) { el.value = ''; return; }

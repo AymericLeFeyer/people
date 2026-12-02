@@ -1,6 +1,6 @@
 import { test, before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { type TestServer, startServer, isoDay, daysFromNow } from '../helpers/server.ts';
+import { type TestServer, startServer, isoDay, daysFromNow, groupId } from '../helpers/server.ts';
 
 let s: TestServer;
 before(async () => { s = await startServer(); });
@@ -29,9 +29,11 @@ describe('création d\'un contact', () => {
     assert.match(r.body.error, /prénom/i);
   });
 
-  test('un groupe inconnu est ignoré', async () => {
-    const c = await create({ first_name: 'Bob', category: 'pirates' });
-    assert.equal(c.category, null);
+  test('un groupe inconnu est refusé', async () => {
+    const r = await s.api('POST', '/api/contacts', { first_name: 'Bob', group_id: 999999 });
+    assert.equal(r.status, 400);
+    assert.match(r.body.error, /groupe/i);
+    assert.equal((await create({ first_name: 'Bob', group_id: null })).group_id, null);
   });
 
   test('un mois ou un jour de naissance hors bornes est refusé', async () => {
@@ -134,8 +136,10 @@ describe('actions groupées', () => {
     };
     assert.equal((await one('hide')).hidden, 1);
     assert.equal((await one('unhide')).hidden, 0);
-    assert.equal((await one('category', 'amis')).category, 'amis');
-    assert.equal((await one('category', 'inconnu')).category, null);
+    const amis = await groupId(s, 'Amis');
+    assert.equal((await one('group', amis)).group_id, amis);
+    assert.equal((await one('group', null)).group_id, null);
+    assert.equal((await s.api('POST', '/api/contacts/bulk', { ids, action: 'group', value: 999999 })).status, 400);
     assert.equal((await one('track', false)).track, 0);
     assert.equal((await one('gift_christmas', true)).gift_christmas, 1);
     assert.equal((await one('freq_days', 20)).freq_days, 20);
@@ -162,17 +166,17 @@ describe('à revoir (seuils)', () => {
   const ago = (n: number) => isoDay(daysFromNow(-n));
 
   test('un contact dont la dernière visite dépasse le seuil de son groupe est à revoir', async () => {
-    const c = await create({ first_name: 'Loin', category: 'famille_proche' }); // 30 j par défaut
+    const c = await create({ first_name: 'Loin', group_id: await groupId(s, 'Famille proche') }); // 30 j par défaut
     await s.api('POST', '/api/visits', { contact_id: c.id, date: ago(40) });
     const got = (await s.api('GET', `/api/contacts/${c.id}`)).body.contact;
     assert.equal(got.threshold, 30);
-    assert.equal(got.threshold_source, 'category');
+    assert.equal(got.threshold_source, 'group');
     assert.equal(got.days_since, 40);
     assert.equal(got.overdue, true);
   });
 
   test('une prise de nouvelles compte comme un contact', async () => {
-    const c = await create({ first_name: 'Appel', category: 'famille_proche' });
+    const c = await create({ first_name: 'Appel', group_id: await groupId(s, 'Famille proche') });
     await s.api('POST', '/api/visits', { contact_id: c.id, date: ago(40) });
     await s.api('POST', '/api/visits', { contact_id: c.id, date: ago(3), kind: 'news' });
     const got = (await s.api('GET', `/api/contacts/${c.id}`)).body.contact;
@@ -183,7 +187,7 @@ describe('à revoir (seuils)', () => {
   });
 
   test('le seuil perso remplace celui du groupe', async () => {
-    const c = await create({ first_name: 'Perso', category: 'famille_proche', freq_days: 60 });
+    const c = await create({ first_name: 'Perso', group_id: await groupId(s, 'Famille proche'), freq_days: 60 });
     await s.api('POST', '/api/visits', { contact_id: c.id, date: ago(40) });
     const got = (await s.api('GET', `/api/contacts/${c.id}`)).body.contact;
     assert.equal(got.threshold, 60);
@@ -192,8 +196,9 @@ describe('à revoir (seuils)', () => {
   });
 
   test('un contact jamais vu mais suivi est à revoir ; un contact non suivi ne l\'est jamais', async () => {
-    const jamais = await create({ first_name: 'Jamais', category: 'amis' });
-    const libre = await create({ first_name: 'Libre', category: 'amis', track: false });
+    const amis = await groupId(s, 'Amis');
+    const jamais = await create({ first_name: 'Jamais', group_id: amis });
+    const libre = await create({ first_name: 'Libre', group_id: amis, track: false });
     const sansGroupe = await create({ first_name: 'SansGroupe' });
     const get = async (c) => (await s.api('GET', `/api/contacts/${c.id}`)).body.contact;
     assert.equal((await get(jamais)).overdue, true);
@@ -202,11 +207,12 @@ describe('à revoir (seuils)', () => {
   });
 
   test('modifier le seuil d\'un groupe change qui est à revoir', async () => {
-    const c = await create({ first_name: 'Seuil', category: 'connaissances' }); // 180 j par défaut
+    const g = await groupId(s, 'Connaissances');
+    const c = await create({ first_name: 'Seuil', group_id: g }); // 180 j par défaut
     await s.api('POST', '/api/visits', { contact_id: c.id, date: ago(100) });
     assert.equal((await s.api('GET', `/api/contacts/${c.id}`)).body.contact.overdue, false);
-    assert.equal((await s.api('PUT', '/api/settings/thresholds', { connaissances: 90 })).status, 200);
+    assert.equal((await s.api('PUT', `/api/groups/${g}`, { days: 90 })).status, 200);
     assert.equal((await s.api('GET', `/api/contacts/${c.id}`)).body.contact.overdue, true);
-    await s.api('PUT', '/api/settings/thresholds', { connaissances: 180 });
+    await s.api('PUT', `/api/groups/${g}`, { days: 180 });
   });
 });

@@ -4,12 +4,16 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { all, get, run, insert, update, tx, savePhoto, imageType, PHOTO_DIR } from '../db.ts';
 import { contactRows, decorate, ymd, today } from '../logic.ts';
+import { personGifts } from '../gifts.ts';
 import { route, bad, notFound, fields, parse, type Body } from '../http.ts';
-import { contactShape, visitCreate, visitUpdate, integer, positiveInt, flag, daysInMonth, CATEGORY_KEYS } from '../../shared/schemas.ts';
-import type { Contact, Visit, Gift } from '../../shared/types.ts';
+import { contactShape, visitCreate, visitUpdate, integer, positiveInt, flag, daysInMonth } from '../../shared/schemas.ts';
+import type { Contact, Visit } from '../../shared/types.ts';
+
+const checkGroup = (id: number | null | undefined) => { if (id && !get('SELECT 1 AS x FROM groups WHERE id=?', id)) throw bad('Groupe inconnu'); };
 
 function contactFields(b: Body, partial = false) {
   const out = fields(contactShape, b, partial);
+  checkGroup(out.group_id);
   if (out.birth_month && out.birth_day && out.birth_day > daysInMonth(2000, out.birth_month)) throw bad('Jour invalide pour ce mois');
   // un anniversaire incomplet est effacé à la création
   if (!partial && (out.birth_month == null) !== (out.birth_day == null)) { out.birth_month = null; out.birth_day = null; out.birth_year = null; }
@@ -26,7 +30,7 @@ route('GET', '/api/contacts/:id', ({ params }) => {
   const l = get<{ d: string | null; s: string | null; n: string | null }>(`SELECT MAX(date) AS d, MAX(CASE WHEN kind='visit' THEN date END) AS s, MAX(CASE WHEN kind='news' THEN date END) AS n FROM visits WHERE contact_id=?`, row.id)!;
   const contact = decorate({ ...row, last_visit: l.d, last_seen: l.s, last_news: l.n });
   const visits = all<Visit>('SELECT * FROM visits WHERE contact_id=? ORDER BY date DESC, id DESC', row.id);
-  const gifts = all<Gift>('SELECT * FROM gifts WHERE contact_id=? ORDER BY year DESC, id DESC', row.id);
+  const gifts = personGifts(row.id);
   return { contact, visits, gifts };
 });
 
@@ -64,7 +68,7 @@ route('POST', '/api/contacts/bulk', ({ body }) => {
   const { action, value } = body;
   let patch: Record<string, string | number | null> | null = null;
   if (action === 'hide' || action === 'unhide') patch = { hidden: action === 'hide' ? 1 : 0 };
-  else if (action === 'category') patch = { category: (CATEGORY_KEYS as readonly unknown[]).includes(value) ? (value as string) : null };
+  else if (action === 'group') { const g = parse(integer, value, 'value') || null; checkGroup(g); patch = { group_id: g }; }
   else if (action === 'track' || action === 'gift_birthday' || action === 'gift_christmas') patch = { [action]: parse(flag, value) };
   else if (action === 'freq_days') patch = { freq_days: parse(positiveInt, value, 'value') };
   else if (action !== 'delete') throw bad('Action inconnue');

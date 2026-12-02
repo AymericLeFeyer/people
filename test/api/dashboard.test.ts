@@ -1,6 +1,6 @@
 import { test, before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { type TestServer, startServer, isoDay, daysFromNow } from '../helpers/server.ts';
+import { type TestServer, startServer, isoDay, daysFromNow, groupId } from '../helpers/server.ts';
 
 let s: TestServer;
 before(async () => { s = await startServer(); });
@@ -19,8 +19,9 @@ describe('tableau de bord', () => {
   let proche, loin, masque;
   before(async () => {
     proche = await contact({ first_name: 'Proche', ...bdayIn(5, 30), gift_birthday: true });
-    loin = await contact({ first_name: 'Loin', ...bdayIn(45, 40), category: 'famille_proche' });
-    masque = await contact({ first_name: 'Masqué', ...bdayIn(3, 20), hidden: true, category: 'famille_proche' });
+    const proches = await groupId(s, 'Famille proche');
+    loin = await contact({ first_name: 'Loin', ...bdayIn(45, 40), group_id: proches });
+    masque = await contact({ first_name: 'Masqué', ...bdayIn(3, 20), hidden: true, group_id: proches });
     await s.api('POST', '/api/visits', { contact_id: loin.id, date: isoDay(daysFromNow(-60)) });
     await s.api('POST', '/api/visits', { contact_id: proche.id, date: isoDay(daysFromNow(-2)) });
     await gift({ contact_id: proche.id, occasion: 'birthday', year: daysFromNow(5).getFullYear(), status: 'idea', description: 'Carnet' });
@@ -61,8 +62,8 @@ describe('tableau de bord', () => {
 describe('Noël', () => {
   let a, b, c, d, horsListe;
   before(async () => {
-    a = await contact({ first_name: 'Xa', gift_christmas: true, category: 'famille' });
-    b = await contact({ first_name: 'Xb', gift_christmas: true, category: 'famille_proche' });
+    a = await contact({ first_name: 'Xa', gift_christmas: true, group_id: await groupId(s, 'Famille') });
+    b = await contact({ first_name: 'Xb', gift_christmas: true, group_id: await groupId(s, 'Famille proche') });
     c = await contact({ first_name: 'Xc', gift_christmas: true });
     d = await contact({ first_name: 'Xd', gift_christmas: true });
     horsListe = await contact({ first_name: 'Xe' });
@@ -105,5 +106,35 @@ describe('Noël', () => {
   test('le dernier cadeau offert les années précédentes est rappelé', async () => {
     const o = (await s.api('GET', `/api/gifts/overview?year=${YEAR}`)).body;
     assert.equal(o.christmas.find((e) => e.contact.id === d.id).last_given.description, 'L\'an dernier');
+  });
+});
+
+describe('indicateurs de Noël', () => {
+  const Y = 2045;
+  let p1, p2, p3, main: TestServer;
+  // base à part : les autres contacts de ce fichier fausseraient les comptes
+  before(async () => { main = s; s = await startServer(); });
+  after(async () => { await s.stop(); s = main; });
+  before(async () => {
+    p1 = await contact({ first_name: 'I1', gift_christmas: true });
+    p2 = await contact({ first_name: 'I2', gift_christmas: true });
+    p3 = await contact({ first_name: 'I3', gift_christmas: true });
+    await s.api('POST', '/api/christmases', { year: Y, date: `${Y}-12-24`, guest_ids: [p1.id, p2.id] });
+    await s.api('POST', '/api/christmases', { year: Y, date: `${Y}-12-25`, guest_ids: [p3.id] });
+    // un cadeau commun aux deux premiers, commandé, à 3 : ma part 20 sur 60
+    await gift({ contact_ids: [p1.id, p2.id], occasion: 'christmas', year: Y, status: 'ordered', description: 'Commun', price: 60, shares: [{ is_me: true }, { name: 'A' }, { name: 'B' }] });
+    await gift({ contact_ids: [p1.id], occasion: 'christmas', year: Y, status: 'idea', description: 'Idée chiffrée', price: 15 });
+    await gift({ contact_ids: [p1.id], occasion: 'christmas', year: Y, status: 'idea', description: 'Idée sans prix' });
+  });
+
+  test('chaque cadeau compte une fois, même pour plusieurs personnes', async () => {
+    const o = (await s.api('GET', `/api/gifts/overview?year=${Y}`)).body;
+    const sm = o.christmas_summary;
+    assert.deepEqual(
+      [sm.noels, sm.without_idea, sm.cost_for_me, sm.spent, sm.remaining, sm.total_price],
+      [2, 1, 35, 20, 15, 75],
+    );
+    assert.equal(sm.to_do, sm.total);
+    assert.equal(o.christmases.length, 2);
   });
 });

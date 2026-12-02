@@ -1,6 +1,6 @@
 import { test, before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { type TestServer, startServer } from '../helpers/server.ts';
+import { type TestServer, startServer, groupId } from '../helpers/server.ts';
 
 // Plus petit PNG valide (1×1 transparent).
 const PNG_B64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
@@ -41,22 +41,23 @@ describe('photos', () => {
 
 describe('export et import', () => {
   test('un export réimporté restitue les mêmes données, photos comprises', async () => {
-    const c = (await s.api('POST', '/api/contacts', { first_name: 'Rond', last_name: 'Point', category: 'amis', gift_christmas: true, interests: 'jardin' })).body;
+    const amis = await groupId(s, 'Amis');
+    const c = (await s.api('POST', '/api/contacts', { first_name: 'Rond', last_name: 'Point', group_id: amis, gift_christmas: true, interests: 'jardin' })).body;
     await s.api('POST', `/api/contacts/${c.id}/photo`, { dataUrl: `data:image/png;base64,${PNG_B64}` });
     await s.api('POST', '/api/visits', { contact_id: c.id, date: '2025-08-08', note: 'Plage', kind: 'news' });
     const x = (await s.api('POST', '/api/christmases', { contact_id: c.id, year: 2025, date: '2025-12-24', label: 'Réveillon' })).body;
     await s.api('POST', '/api/gifts', { contact_id: c.id, occasion: 'christmas', year: 2025, christmas_id: x.id, description: 'Graines', is_group: true, co_givers: 'Sophie', price: 20, my_share: 10 });
-    await s.api('PUT', '/api/settings/thresholds', { amis: 75 });
+    await s.api('PUT', `/api/groups/${amis}`, { days: 75 });
 
     const exp = await s.api('GET', '/api/export');
     assert.equal(exp.status, 200);
-    assert.equal(exp.body.version, 2);
+    assert.equal(exp.body.version, 3);
 
     await s.api('DELETE', `/api/contacts/${c.id}`);
-    await s.api('PUT', '/api/settings/thresholds', { amis: 90 });
+    await s.api('PUT', `/api/groups/${amis}`, { days: 90 });
 
     const imp = await s.api('POST', '/api/import', exp.body);
-    assert.equal(imp.status, 200);
+    assert.equal(imp.status, 200, JSON.stringify(imp.body));
     assert.equal(imp.body.contacts, exp.body.contacts.length);
 
     const back = (await s.api('GET', `/api/contacts/${c.id}`)).body;
@@ -68,8 +69,8 @@ describe('export et import', () => {
     assert.deepEqual([g.description, g.christmas_id, g.co_givers, g.my_share], ['Graines', x.id, 'Sophie', 10]);
     assert.equal((await s.api('GET', `/api/christmases?contact_id=${c.id}`)).body[0].label, 'Réveillon');
     assert.equal((await s.raw(back.contact.photo)).status, 200);
-    const amis = (await s.api('GET', '/api/settings')).body.categories.find((k) => k.key === 'amis');
-    assert.equal(amis.days, 75);
+    assert.equal(back.contact.group_id, amis);
+    assert.equal((await s.api('GET', '/api/groups')).body.find((k) => k.id === amis).days, 75);
   });
 
   test('un import remplace toutes les données existantes', async () => {
@@ -120,7 +121,7 @@ describe('serveur', () => {
 
   test('les métadonnées exposent les groupes et leurs seuils', async () => {
     const m = (await s.api('GET', '/api/meta')).body;
-    assert.deepEqual(m.categories.map((c) => c.key), ['famille_proche', 'amis_proches', 'famille', 'amis', 'connaissances']);
+    assert.deepEqual(m.groups.map((c) => c.label), ['Famille proche', 'Amis proches', 'Famille', 'Amis', 'Connaissances']);
     assert.equal(m.google_connected, false);
   });
 });

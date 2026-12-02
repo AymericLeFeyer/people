@@ -109,3 +109,10 @@ export async function startServer({ env = {}, expectFailure = false, dataDir: re
 const pad = (n: number) => String(n).padStart(2, '0');
 export const isoDay = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 export const daysFromNow = (n: number) => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + n); return d; };
+
+/** Identifiant d'un groupe d'après son nom (les groupes de départ existent dans toute base neuve). */
+export async function groupId(s: TestServer, label: string): Promise<number> {
+  const g = (await s.api('GET', '/api/groups')).body.find((x: { label: string }) => x.label === label);
+  if (!g) throw new Error(`Groupe introuvable : ${label}`);
+  return g.id;
+}

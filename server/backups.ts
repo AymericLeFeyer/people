@@ -2,18 +2,19 @@
 // Origines : daily (quotidienne, 7 gardées), manual, import, restore, migration (jamais supprimées automatiquement).
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
 import { DatabaseSync } from 'node:sqlite';
-import { db, all, tx, DATA_DIR, PHOTO_DIR, PHOTO_EXTS } from './db.ts';
+import { migrate } from './schema.ts';
+import { db } from './db.ts';
+import { BACKUP_DIR, PHOTO_DIR, PHOTO_EXTS } from './paths.ts';
+import { snapshot, ORIGINS } from './snapshot.ts';
+import { replaceData } from './transfer.ts';
 import type { Backup } from '../shared/types.ts';
 
-export const BACKUP_DIR = path.join(DATA_DIR, 'backups');
-fs.mkdirSync(BACKUP_DIR, { recursive: true });
-
-export const ORIGINS: Backup['origin'][] = ['daily', 'manual', 'import', 'restore', 'migration'];
+export { BACKUP_DIR, ORIGINS };
 const NAME_RE = new RegExp(`^people-(\\d{4}-\\d{2}-\\d{2})T(\\d{2})-(\\d{2})-(\\d{2})-(\\d{3})Z-(${ORIGINS.join('|')})\\.db$`);
 const KEEP_DAILY = 7;
-// Tables restaurées ; les sessions ne le sont pas (restaurer ne déconnecte pas).
-const TABLES = ['contacts', 'visits', 'christmases', 'gifts', 'settings', 'ignored_events', 'pending_deletes'];
+// Les sessions ne sont pas restaurées (restaurer ne déconnecte pas), ni la clé qui les signe.
 const KEEP_SETTINGS = ['session_key'];
 
 function describe(name: string): Backup | null {
@@ -34,26 +35,8 @@ export function backupPath(name: unknown): string | null {
   return typeof name === 'string' && describe(name) ? path.join(BACKUP_DIR, name) : null;
 }
 
-let last = '';
 export function createBackup(origin: Backup['origin']): Backup {
-  if (!ORIGINS.includes(origin)) throw new Error('Origine de sauvegarde inconnue');
-  // deux sauvegardes dans la même milliseconde auraient le même nom
-  let stamp = new Date().toISOString();
-  if (stamp <= last) stamp = new Date(Date.parse(last) + 1).toISOString();
-  last = stamp;
-  const name = `people-${stamp.replace(/:/g, '-').replace('.', '-')}-${origin}.db`;
-  const file = path.join(BACKUP_DIR, name);
-  db.exec(`VACUUM INTO '${file.replace(/'/g, "''")}'`);
-  const b = new DatabaseSync(file);
-  try {
-    b.exec('DROP TABLE IF EXISTS sessions; CREATE TABLE backup_photos (name TEXT PRIMARY KEY, data BLOB NOT NULL)');
-    const ins = b.prepare('INSERT INTO backup_photos VALUES (?, ?)');
-    for (const f of fs.readdirSync(PHOTO_DIR)) {
-      if (PHOTO_EXTS.has(path.extname(f).slice(1))) ins.run(f, fs.readFileSync(path.join(PHOTO_DIR, f)));
-    }
-    b.exec('VACUUM');
-  } finally { b.close(); }
-  return describe(name)!;
+  return describe(snapshot(db, origin))!;
 }
 
 export function deleteBackup(name: unknown): boolean {
@@ -71,34 +54,21 @@ export function deleteAllBackups() {
 export function restoreBackup(name: unknown): boolean {
   const file = backupPath(name);
   if (!file) return false;
-  createBackup('restore');
-  const src = new DatabaseSync(file, { readOnly: true });
+  // la sauvegarde est copiée puis mise au schéma actuel avant de remplacer les données
+  const tmp = path.join(os.tmpdir(), `people-restore-${process.pid}-${Date.now()}.db`);
+  fs.copyFileSync(file, tmp);
+  const src = new DatabaseSync(tmp);
   try {
-    const srcTables = new Set((src.prepare("SELECT name FROM sqlite_master WHERE type='table'").all() as { name: string }[]).map((t) => t.name));
-    const photos = srcTables.has('backup_photos') ? src.prepare('SELECT name, data FROM backup_photos').all() as { name: string; data: Uint8Array }[] : [];
-    const kept = all<{ key: string; value: string }>(`SELECT * FROM settings WHERE key IN (${KEEP_SETTINGS.map(() => '?').join(',')})`, ...KEEP_SETTINGS);
-    tx(() => {
-      db.exec('PRAGMA defer_foreign_keys = ON');
-      for (const t of [...TABLES].reverse()) db.exec(`DELETE FROM ${t}`);
-      for (const t of TABLES) {
-        if (!srcTables.has(t)) continue;
-        // seules les colonnes communes sont copiées : une sauvegarde plus ancienne garde les valeurs par défaut
-        const mine = new Set(all(`PRAGMA table_info(${t})`).map((c) => c.name));
-        const cols = (src.prepare(`PRAGMA table_info(${t})`).all() as { name: string }[]).map((c) => c.name).filter((c) => mine.has(c));
-        const ins = db.prepare(`INSERT INTO ${t} (${cols.join(',')}) VALUES (${cols.map(() => '?').join(',')})`);
-        for (const r of src.prepare(`SELECT ${cols.join(',')} FROM ${t}`).all()) {
-          if (t === 'settings' && KEEP_SETTINGS.includes(String(r.key))) continue;
-          ins.run(...cols.map((c) => r[c]));
-        }
-      }
-      const put = db.prepare('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)');
-      for (const k of kept) put.run(k.key, k.value);
-    });
+    migrate(src);
+    const photos = src.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='backup_photos'").get()
+      ? src.prepare('SELECT name, data FROM backup_photos').all() as { name: string; data: Uint8Array }[] : [];
+    createBackup('restore');
+    replaceData(src, { keepSettings: KEEP_SETTINGS });
     for (const p of photos) {
       const n = path.basename(p.name);
       if (PHOTO_EXTS.has(path.extname(n).slice(1))) fs.writeFileSync(path.join(PHOTO_DIR, n), p.data);
     }
-  } finally { src.close(); }
+  } finally { src.close(); fs.rmSync(tmp, { force: true }); }
   return true;
 }
 
