@@ -67,7 +67,7 @@ test('supprimer une visite', async () => {
   assert.ok(!(await visitsOf(bob)).some((x) => x.id === id));
 });
 
-test.todo('une date de visite impossible (2025-02-30) est refusée', async () => {
+test('une date de visite impossible (2025-02-30) est refusée', async () => {
   const [id] = (await s.api('POST', '/api/visits', { contact_id: alice.id, date: '2025-06-01' })).body;
   assert.equal((await s.api('PUT', `/api/visits/${id}`, { date: '2025-02-30' })).status, 400);
 });

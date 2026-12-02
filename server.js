@@ -54,17 +54,41 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
 function readBody(req) {
   return new Promise((resolve, reject) => {
     const chunks = []; let size = 0;
-    req.on('data', (c) => { size += c.length; if (size > 15e6) { reject(bad('Corps trop gros')); req.destroy(); } else chunks.push(c); });
-    req.on('end', () => { try { resolve(chunks.length ? JSON.parse(Buffer.concat(chunks).toString()) : {}); } catch { reject(bad('JSON invalide')); } });
+    req.on('error', reject);
+    req.on('data', (c) => { size += c.length; if (size > 15e6) { reject(new HttpError(413, 'Corps trop gros')); req.destroy(); } else chunks.push(c); });
+    req.on('end', () => {
+      let v;
+      try { v = chunks.length ? JSON.parse(Buffer.concat(chunks).toString()) : {}; } catch { return reject(bad('JSON invalide')); }
+      if (v === null || typeof v !== 'object' || Array.isArray(v)) return reject(bad('Le corps doit être un objet JSON'));
+      resolve(v);
+    });
   });
 }
 
 // ---------- validation ----------
-const int = (v) => (v === '' || v === null || v === undefined || Number.isNaN(Number(v)) ? null : Math.round(Number(v)));
-const num = (v) => (v === '' || v === null || v === undefined || Number.isNaN(Number(v)) ? null : Number(v));
-const str = (v) => { const s = (v ?? '').toString().trim(); return s === '' ? null : s; };
+// Seuls les nombres et les chaînes sont acceptés comme valeurs simples ; un objet ou une liste est une erreur.
+const scalar = (v) => {
+  if (v !== null && typeof v === 'object') throw bad('Valeur invalide');
+  return v;
+};
+const num = (v) => {
+  v = scalar(v);
+  if (v === '' || v === null || v === undefined || typeof v === 'boolean') return null;
+  const n = Number(v);
+  if (!Number.isFinite(n)) return null;
+  return n;
+};
+const int = (v) => { const n = num(v); return n === null || Math.abs(n) > Number.MAX_SAFE_INTEGER ? null : Math.round(n); };
+const str = (v) => { v = scalar(v); const s = (v ?? '').toString().trim(); return s === '' ? null : s; };
 const bool = (v) => (v === true || v === 1 || v === '1' || v === 'on' || v === 'true' ? 1 : 0);
-const isDate = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s || '');
+const daysInMonth = (y, m) => new Date(y, m, 0).getDate();
+/** Une vraie date du calendrier au format AAAA-MM-JJ. */
+const isDate = (s) => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(typeof s === 'string' ? s : '');
+  if (!m) return false;
+  const [y, mo, d] = m.slice(1).map(Number);
+  return mo >= 1 && mo <= 12 && d >= 1 && d <= daysInMonth(y, mo);
+};
 const CAT_KEYS = new Set(CATEGORIES.map((c) => c.key));
 
 function contactFields(b, partial = false) {
@@ -77,8 +101,10 @@ function contactFields(b, partial = false) {
   set('freq_days', (v) => { const n = int(v); return n && n > 0 ? n : null; });
   set('track', (v) => (v === undefined ? 1 : bool(v)));
   set('gift_birthday', bool); set('gift_christmas', bool); set('hidden', bool);
-  if (out.birth_month && (out.birth_month < 1 || out.birth_month > 12)) throw bad('Mois invalide');
-  if (out.birth_day && (out.birth_day < 1 || out.birth_day > 31)) throw bad('Jour invalide');
+  if (out.birth_month != null && (out.birth_month < 1 || out.birth_month > 12)) throw bad('Mois invalide');
+  if (out.birth_day != null && (out.birth_day < 1 || out.birth_day > 31)) throw bad('Jour invalide');
+  if (out.birth_month && out.birth_day && out.birth_day > daysInMonth(2000, out.birth_month)) throw bad('Jour invalide pour ce mois');
+  if (out.birth_year != null && (out.birth_year < 1850 || out.birth_year > new Date().getFullYear())) throw bad('Année de naissance invalide');
   if ((out.birth_month == null) !== (out.birth_day == null) && !partial) { out.birth_month = null; out.birth_day = null; out.birth_year = null; }
   return out;
 }
@@ -133,6 +159,7 @@ route('DELETE', '/api/contacts/:id', ({ params }) => {
 
 // actions de masse
 route('POST', '/api/contacts/bulk', ({ body }) => {
+  if (body.ids !== undefined && !Array.isArray(body.ids)) throw bad('Sélection invalide');
   const ids = [...new Set((body.ids || []).map(int).filter(Boolean))];
   if (!ids.length) throw bad('Aucun contact sélectionné');
   const { action, value } = body;
@@ -200,14 +227,29 @@ route('DELETE', '/api/visits/:id', ({ params }) => {
 });
 
 // ---------- API : cadeaux ----------
+/** Un montant positif ou nul, ou rien. */
+const amount = (v) => { const n = num(v); if (n !== null && n < 0) throw bad('Un montant ne peut pas être négatif'); return n; };
+/** Une année plausible ; l'année en cours par défaut. */
+const year = (v) => { const n = int(v); if (n === null) return new Date().getFullYear(); if (n < 1900 || n > 2200) throw bad('Année invalide'); return n; };
+const contactExists = (id) => !!id && !!get('SELECT 1 AS x FROM contacts WHERE id=?', id);
+
+/** Vérifie les références d'un cadeau une fois fusionné avec son état actuel. */
+function checkGiftRefs(g) {
+  if (!contactExists(g.contact_id)) throw bad('Contact inconnu');
+  if (g.christmas_id) {
+    const x = get('SELECT contact_id FROM christmases WHERE id=?', g.christmas_id);
+    if (!x || x.contact_id !== g.contact_id) throw bad('Noël inconnu pour ce contact');
+  }
+}
+
 function giftFields(b, partial = false) {
   const out = {};
   const set = (k, v) => { if (!partial || k in b) out[k] = v(b[k]); };
   set('contact_id', int); set('direction', (v) => (v === 'received' ? 'received' : 'given'));
   set('occasion', (v) => (['birthday', 'christmas'].includes(v) ? v : 'other'));
-  set('year', (v) => int(v) || new Date().getFullYear());
+  set('year', year);
   set('status', (v) => (v === 'bought' ? 'ordered' : ['idea', 'ordered', 'received', 'wrapped', 'given'].includes(v) ? v : 'given'));
-  set('description', (v) => str(v)); set('price', num); set('my_share', num);
+  set('description', (v) => str(v)); set('price', amount); set('my_share', amount);
   set('christmas_id', (v) => int(v) || null);
   set('is_group', bool); set('co_givers', str); set('note', str);
   if ('description' in out && !out.description) throw bad('Décris le cadeau');
@@ -226,24 +268,30 @@ route('GET', '/api/gifts', ({ query }) => {
 
 route('POST', '/api/gifts', ({ body }) => {
   const f = giftFields(body);
-  if (!f.contact_id || !get('SELECT 1 AS x FROM contacts WHERE id=?', f.contact_id)) throw bad('Contact inconnu');
+  checkGiftRefs(f);
   return get('SELECT * FROM gifts WHERE id=?', insert('gifts', f));
 });
 
 route('PUT', '/api/gifts/:id', ({ params, body }) => {
-  if (!get('SELECT 1 AS x FROM gifts WHERE id=?', params.id)) throw notFound();
-  update('gifts', params.id, giftFields(body, true));
+  const cur = get('SELECT * FROM gifts WHERE id=?', params.id);
+  if (!cur) throw notFound();
+  const f = giftFields(body, true);
+  checkGiftRefs({ ...cur, ...f });
+  update('gifts', cur.id, f);
   return get('SELECT * FROM gifts WHERE id=?', params.id);
 });
 
-route('DELETE', '/api/gifts/:id', ({ params }) => { run('DELETE FROM gifts WHERE id=?', params.id); return { ok: true }; });
+route('DELETE', '/api/gifts/:id', ({ params }) => {
+  if (!Number(run('DELETE FROM gifts WHERE id=?', params.id).changes)) throw notFound();
+  return { ok: true };
+});
 
 // ---------- API : Noëls (une personne peut avoir plusieurs dates la même année) ----------
 function christmasFields(b, partial = false) {
   const out = {};
   const set = (k, v) => { if (!partial || k in b) out[k] = v(b[k]); };
-  set('contact_id', int); set('year', (v) => int(v) || new Date().getFullYear());
-  set('date', (v) => { const s = str(v); if (!/^\d{4}-\d{2}-\d{2}$/.test(s || '')) throw bad('Date invalide'); return s; });
+  set('contact_id', int); set('year', year);
+  set('date', (v) => { const s = str(v); if (!isDate(s)) throw bad('Date invalide'); return s; });
   set('label', str);
   if (partial && !('contact_id' in b)) delete out.contact_id;
   return out;
@@ -383,7 +431,9 @@ route('PUT', '/api/google/config', ({ body }) => {
       o[k] = typeof google.DEFAULT_OPTIONS[k] === 'boolean' ? bool(v) === 1 : Math.max(1, int(v) || google.DEFAULT_OPTIONS[k]);
     }
   }
-  google.saveCredentials({ client_id: body.client_id, client_secret: body.client_secret, options: o });
+  if (body.options !== undefined && (body.options === null || typeof body.options !== 'object' || Array.isArray(body.options))) throw bad('Options invalides');
+  for (const k of ['client_id', 'client_secret']) if (body[k] != null && typeof body[k] !== 'string') throw bad(`${k} invalide`);
+  google.saveCredentials({ client_id: body.client_id ?? undefined, client_secret: body.client_secret || undefined, options: o });
   return google.status(PORT);
 });
 route('POST', '/api/google/disconnect', () => { google.disconnect(); return google.status(PORT); });
@@ -473,4 +523,16 @@ server.listen(PORT, HOST, () => {
 });
 
 // synchro auto toutes les 20 minutes si Google est connecté
-setInterval(() => { if (google.isConnected()) google.syncAll().catch((e) => console.error('sync:', e.message)); }, 20 * 60 * 1000);
+const syncTimer = setInterval(() => { if (google.isConnected()) google.syncAll().catch((e) => console.error('sync:', e.message)); }, 20 * 60 * 1000);
+
+// Arrêt propre (docker stop, Ctrl+C, ou fin du processus parent qui nous a lancés).
+function shutdown() {
+  clearInterval(syncTimer);
+  server.close();
+  server.closeAllConnections?.();
+  try { db.close(); } catch { /* déjà fermée */ }
+  process.exit(0);
+}
+process.once('SIGTERM', shutdown);
+process.once('SIGINT', shutdown);
+if (process.connected) process.once('disconnect', shutdown);

@@ -8,3 +8,4 @@ data-demo
 test
 docker-compose*.yml
 Dockerfile
+coverage

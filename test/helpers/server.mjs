@@ -25,7 +25,7 @@ export async function startServer({ env = {}, expectFailure = false, dataDir: re
   const child = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', 'server.js'], {
     cwd: ROOT,
     env: { ...process.env, DATA_DIR: dataDir, PORT: String(port), HOST: '127.0.0.1', PUBLIC_URL: '', ...env },
-    stdio: ['ignore', 'pipe', 'pipe'],
+    stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
   });
   let output = '';
   child.stdout.on('data', (d) => { output += d; });
@@ -36,6 +36,7 @@ export async function startServer({ env = {}, expectFailure = false, dataDir: re
   if (expectFailure) {
     const code = await Promise.race([exited, new Promise((r) => setTimeout(() => r('timeout'), 5000))]);
     if (code === 'timeout') { child.kill(); await exited; }
+    else if (child.connected) child.disconnect();
     if (!keepData) fs.rmSync(dataDir, { recursive: true, force: true });
     return { code, output };
   }
@@ -76,8 +77,11 @@ export async function startServer({ env = {}, expectFailure = false, dataDir: re
     return r;
   };
   const stop = async () => {
-    child.kill();
+    // couper le canal IPC demande au serveur de s'arrêter proprement (la couverture de code est alors écrite)
+    if (child.connected) child.disconnect(); else child.kill();
+    const t = setTimeout(() => child.kill(), 5000);
     await exited;
+    clearTimeout(t);
     if (!keepData) fs.rmSync(dataDir, { recursive: true, force: true });
   };
   return { url, dataDir, api, raw, stop, setCookie, login, cookie: () => cookie, output: () => output };

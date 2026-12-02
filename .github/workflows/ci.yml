@@ -14,4 +14,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - run: npm test
+      - run: npm ci
+      # Vulnérabilités dans ce qui part en production (les outils de dev sont suivis par Dependabot).
+      - run: npm audit --omit=dev --audit-level=moderate
+      - run: npm run coverage

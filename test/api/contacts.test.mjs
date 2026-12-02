@@ -52,12 +52,12 @@ describe('création d\'un contact', () => {
     assert.equal((await create({ first_name: 'Zoé', freq_days: 45 })).freq_days, 45);
   });
 
-  test.todo('un corps JSON qui n\'est pas un objet est refusé en 400', async () => {
+  test('un corps JSON qui n\'est pas un objet est refusé en 400', async () => {
     const r = await s.api('POST', '/api/contacts', 'null');
     assert.equal(r.status, 400);
   });
 
-  test.todo('un 31 février est refusé', async () => {
+  test('un 31 février est refusé', async () => {
     const r = await s.api('POST', '/api/contacts', { first_name: 'X', birth_month: 2, birth_day: 31 });
     assert.equal(r.status, 400);
   });

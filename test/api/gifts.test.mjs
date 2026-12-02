@@ -60,7 +60,7 @@ describe('création d\'un cadeau', () => {
     assert.deepEqual([g.is_group, g.co_givers, g.price, g.my_share], [1, 'Papa, Sophie', 300, 100]);
   });
 
-  test.todo('un prix négatif est refusé', async () => {
+  test('un prix négatif est refusé', async () => {
     assert.equal((await s.api('POST', '/api/gifts', { contact_id: alice.id, description: 'X', price: -5 })).status, 400);
   });
 });
@@ -93,11 +93,11 @@ describe('modification, filtres et suppression', () => {
     assert.ok(!(await s.api('GET', `/api/gifts?contact_id=${alice.id}`)).body.some((x) => x.id === g.id));
   });
 
-  test.todo('supprimer un cadeau inexistant renvoie 404', async () => {
+  test('supprimer un cadeau inexistant renvoie 404', async () => {
     assert.equal((await s.api('DELETE', '/api/gifts/999999')).status, 404);
   });
 
-  test.todo('rattacher un cadeau à un contact inexistant est refusé en 400', async () => {
+  test('rattacher un cadeau à un contact inexistant est refusé en 400', async () => {
     const g = await newGift({ contact_id: alice.id, description: 'Orphelin' });
     assert.equal((await s.api('PUT', `/api/gifts/${g.id}`, { contact_id: 999999 })).status, 400);
   });

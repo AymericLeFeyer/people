@@ -35,7 +35,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - run: npm test
+      - run: npm ci
+      - run: npm run coverage
 
       - uses: docker/setup-buildx-action@v3
 
