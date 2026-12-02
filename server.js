@@ -10,6 +10,7 @@ import {
 } from './logic.js';
 import * as google from './google.js';
 import { configure, createAuth } from './auth.js';
+import { listBackups, backupPath, createBackup, deleteBackup, deleteAllBackups, restoreBackup, dailyBackup } from './backups.js';
 
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || '127.0.0.1'; // 0.0.0.0 dans Docker
@@ -408,6 +409,7 @@ route('POST', '/api/import', ({ body }) => {
     else c.photo = `/photos/${path.basename(String(c.photo))}`;
   }
   for (const v of data.visits) { v.google_event_id = null; v.dirty = 0; }
+  createBackup('import');
   try {
     tx(() => {
       run('DELETE FROM christmases'); run('DELETE FROM gifts'); run('DELETE FROM visits'); run('DELETE FROM contacts');
@@ -419,6 +421,17 @@ route('POST', '/api/import', ({ body }) => {
     throw bad(`Import impossible : ${e.message}`);
   }
   return { ok: true, contacts: data.contacts.length };
+});
+
+// ---------- API : sauvegardes ----------
+route('GET', '/api/backups', () => listBackups());
+route('POST', '/api/backups', () => createBackup('manual'));
+route('DELETE', '/api/backups', () => { deleteAllBackups(); return { ok: true }; });
+route('DELETE', '/api/backups/:name', ({ params }) => { if (!deleteBackup(params.name)) throw notFound(); return { ok: true }; });
+route('POST', '/api/backups/:name/restore', ({ params }) => {
+  if (!backupPath(params.name)) throw notFound();
+  restoreBackup(params.name);
+  return { ok: true };
 });
 
 // ---------- API : Google ----------
@@ -476,6 +489,14 @@ const server = http.createServer(async (req, res) => {
       if (session.setCookie) res.setHeader('set-cookie', session.setCookie);
     }
 
+    const dl = /^\/api\/backups\/([^/]+)\/download$/.exec(url.pathname);
+    if (dl && req.method === 'GET') {
+      const file = backupPath(dl[1]);
+      if (!file) throw notFound();
+      res.writeHead(200, { 'content-type': 'application/vnd.sqlite3', 'content-disposition': `attachment; filename="${dl[1]}"`, 'content-length': fs.statSync(file).size });
+      return fs.createReadStream(file).pipe(res);
+    }
+
     // OAuth Google
     if (url.pathname === '/auth/google/start') {
       res.writeHead(302, { location: google.authUrl(PORT) }); return res.end();
@@ -523,11 +544,13 @@ server.listen(PORT, HOST, () => {
 });
 
 // synchro auto toutes les 20 minutes si Google est connecté
+try { dailyBackup(); } catch (e) { console.error('sauvegarde:', e.message); }
+const backupTimer = setInterval(() => { try { dailyBackup(); } catch (e) { console.error('sauvegarde:', e.message); } }, 60 * 60 * 1000);
 const syncTimer = setInterval(() => { if (google.isConnected()) google.syncAll().catch((e) => console.error('sync:', e.message)); }, 20 * 60 * 1000);
 
 // Arrêt propre (docker stop, Ctrl+C, ou fin du processus parent qui nous a lancés).
 function shutdown() {
-  clearInterval(syncTimer);
+  clearInterval(syncTimer); clearInterval(backupTimer);
   server.close();
   server.closeAllConnections?.();
   try { db.close(); } catch { /* déjà fermée */ }

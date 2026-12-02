@@ -5,6 +5,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const MONTHS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
 const OCC = { birthday: 'Anniversaire', christmas: 'Noël', other: 'Autre' };
 const STATUS = { idea: ['Idée', '💡'], ordered: ['Commandé', '🛒'], received: ['Reçu', '📦'], wrapped: ['Emballé', '🎀'], given: ['Offert', '🎁'] };
+const BACKUP_ORIGIN = { daily: 'Quotidienne', manual: 'Manuelle', import: 'Avant import', restore: 'Avant restauration', migration: 'Avant migration' };
 const NEXT_STATUS = { idea: 'ordered', ordered: 'received', received: 'wrapped', wrapped: 'given', given: 'idea' };
 const eur = (n) => (n == null ? '' : new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR', maximumFractionDigits: 2 }).format(n));
 const state = { meta: null, contacts: null, tab: {}, filters: { q: '', cat: '', status: '', sort: 'name' } };
@@ -381,7 +382,7 @@ pages.gifts = async (main) => {
 
 // ---------- admin ----------
 pages.admin = async (main, _, query) => {
-  const [settings, gs, session] = await Promise.all([api('/api/settings'), api('/api/google/status'), api('/api/session')]);
+  const [settings, gs, session, backups] = await Promise.all([api('/api/settings'), api('/api/google/status'), api('/api/session'), api('/api/backups')]);
   const o = gs.options;
   const chk = (k, label, hint) => `<label class="check" style="margin-bottom:8px"><input type="checkbox" data-change="g-opt" data-key="${k}" ${o[k] ? 'checked' : ''}><span>${label}${hint ? `<div class="hint" style="margin:0">${hint}</div>` : ''}</span></label>`;
   const r = gs.last_result;
@@ -415,8 +416,12 @@ pages.admin = async (main, _, query) => {
     </section>
 
     <section class="card"><div class="card-head"><h2>💾 Données</h2></div>
-      <p class="muted" style="margin-top:0">Tout est stocké en local dans le dossier <code>data/</code> (base SQLite + photos). Copie ce dossier pour sauvegarder.</p>
+      <p class="muted" style="margin-top:0">Tout est stocké dans le dossier <code>data/</code> (base SQLite, photos et sauvegardes). L'export JSON sert à changer de machine.</p>
       <div class="row"><a class="btn" href="/api/export" download="people-export.json">⬇ Exporter (JSON)</a><button data-act="import">⬆ Importer (remplace tout)</button></div></section>
+    <section class="card"><div class="card-head"><h2>🗄️ Sauvegardes</h2><div class="row"><button class="small" data-act="backup-now">Sauvegarder maintenant</button>${backups.length ? '<button class="small danger" data-act="backup-del-all">Tout supprimer</button>' : ''}</div></div>
+      <p class="muted" style="margin-top:0">Une sauvegarde est faite chaque jour (les 7 dernières sont gardées), et avant chaque import ou restauration (gardées jusqu'à ce que tu les supprimes). Photos comprises.</p>
+      ${backups.length ? `<table><tbody>${backups.map((b) => `<tr><td>${esc(new Date(b.created_at).toLocaleString('fr-FR'))}</td><td><span class="badge gray">${esc(BACKUP_ORIGIN[b.origin] || b.origin)}</span></td><td class="muted small">${(b.size / 1048576).toFixed(1).replace('.', ',')} Mo</td>
+        <td style="text-align:right"><a class="btn small" href="/api/backups/${encodeURIComponent(b.name)}/download">⬇</a> <button class="small" data-act="backup-restore" data-name="${esc(b.name)}">Restaurer</button> <button class="small danger" data-act="backup-del" data-name="${esc(b.name)}">✕</button></td></tr>`).join('')}</tbody></table>` : '<div class="empty">Aucune sauvegarde.</div>'}</section>
     ${session.auth_required ? `<section class="card"><div class="card-head"><h2>🔒 Session</h2></div><button data-act="logout">Se déconnecter</button></section>` : ''}`;
 };
 
@@ -546,6 +551,13 @@ const actions = {
   'cycle-gift': async (el) => { await api(`/api/gifts/${el.dataset.id}`, 'PUT', { status: NEXT_STATUS[el.dataset.status] }); refresh(); },
   tab: (el) => { state.tab.gifts = el.dataset.tab; refresh(); },
   'g-sync': async (el) => { el.disabled = true; el.textContent = '⏳ Synchronisation…'; try { const r = await api('/api/google/sync', 'POST'); state.contacts = null; toast(r.errors.length ? 'Synchro terminée avec des erreurs' : 'Synchro terminée ✓', !!r.errors.length); } finally { refresh(); } },
+  'backup-now': async () => { await api('/api/backups', 'POST'); toast('Sauvegarde faite ✓'); refresh(); },
+  'backup-del': async (el) => { if (!confirm('Supprimer définitivement cette sauvegarde ?')) return; await api(`/api/backups/${encodeURIComponent(el.dataset.name)}`, 'DELETE'); refresh(); },
+  'backup-del-all': async () => { if (!confirm('Supprimer définitivement TOUTES les sauvegardes ?')) return; await api('/api/backups', 'DELETE'); refresh(); },
+  'backup-restore': async (el) => {
+    if (!confirm('Remplacer toutes les données actuelles par cette sauvegarde ? (L’état actuel est sauvegardé avant.)')) return;
+    await api(`/api/backups/${encodeURIComponent(el.dataset.name)}/restore`, 'POST'); state.meta = null; state.contacts = null; toast('Sauvegarde restaurée ✓'); refresh();
+  },
   logout: async () => { await api('/api/logout', 'POST'); state.meta = null; state.contacts = null; showLogin(); },
   'g-disconnect': async () => { if (!confirm('Déconnecter Google ? (Les données locales sont conservées.)')) return; await api('/api/google/disconnect', 'POST'); refresh(); },
   import: () => {
