@@ -29,4 +29,10 @@ Il faut créer ton propre client OAuth (gratuit) : les étapes sont détaillées
 | Ici → Google | rien : l'accès à l'agenda est en lecture seule |
 
 
-`node --test`-free : la logique de synchro est vérifiée par `DATA_DIR=/tmp/p node test-google-mock.mjs` (faux Google).
+## Tests
+
+```bash
+npm test
+```
+
+Les tests lancent le vrai serveur dans un dossier temporaire et passent par l'API HTTP (voir `docs/adr/0004-tests-api-boite-noire.md`) ; la synchro Google est testée avec un faux Google, sans réseau. Les tests marqués `todo` décrivent des bugs connus, pas encore corrigés.

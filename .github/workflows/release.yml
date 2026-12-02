@@ -31,11 +31,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # Vérifie la logique de synchro Google (faux Google, sans réseau) avant de publier.
+      # Toute la suite de tests doit passer avant de publier l'image.
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - run: DATA_DIR=$RUNNER_TEMP/people-test node test-google-mock.mjs
+      - run: npm test
 
       - uses: docker/setup-buildx-action@v3
 

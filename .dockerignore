@@ -5,6 +5,6 @@ data-demo
 .github
 .DS_Store
 *.md
-test-google-mock.mjs
+test
 docker-compose*.yml
 Dockerfile
