@@ -97,7 +97,7 @@ export function Contacts() {
                 <MenuSeparator /><MenuLabel>Suivi des visites</MenuLabel>
                 <MenuItem onSelect={() => run('track', true)}>Suivre</MenuItem>
                 <MenuItem onSelect={() => run('track', false)}>Ne plus suivre</MenuItem>
-                <MenuItem onSelect={() => run('freq_days', null)}>Retirer la fréquence perso</MenuItem>
+                <MenuItem onSelect={() => run('freq_days', null)}>Retirer le seuil perso</MenuItem>
                 <MenuSeparator /><MenuLabel>Cadeaux</MenuLabel>
                 <MenuItem onSelect={() => run('gift_birthday', true)}><Cake />Anniversaire : oui</MenuItem>
                 <MenuItem onSelect={() => run('gift_birthday', false)}><Cake />Anniversaire : non</MenuItem>

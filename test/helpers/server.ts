@@ -1,5 +1,5 @@
 // Lance le vrai serveur dans un dossier de données temporaire et expose un petit client HTTP.
-// Les tests passent par l'API publique uniquement (voir docs/adr/0004-tests-api-boite-noire.md).
+// Les tests passent par l'API publique uniquement.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import net, { type AddressInfo } from 'node:net';

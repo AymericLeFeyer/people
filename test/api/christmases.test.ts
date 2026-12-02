@@ -33,6 +33,13 @@ describe('créer et modifier un Noël', () => {
     assert.equal((await s.api('PUT', `/api/christmases/${other.id}`, { date: '2031-12-24' })).status, 409);
   });
 
+  test("la date d'un Noël doit tomber dans son année (ou début janvier suivant)", async () => {
+    assert.equal((await s.api('POST', '/api/christmases', { year: 2032, date: '2035-12-24' })).status, 400);
+    const late = await xmas({ year: 2032, date: '2033-01-04', label: 'En retard' });
+    assert.equal((await s.api('PUT', `/api/christmases/${late.id}`, { year: 2040 })).status, 400);
+    assert.equal((await s.api('PUT', `/api/christmases/${late.id}`, { date: '2032-06-01' })).status, 200);
+  });
+
   test('un invité inconnu est refusé', async () => {
     assert.equal((await s.api('POST', '/api/christmases', { year: 2032, date: '2032-12-24', guest_ids: [999999] })).status, 400);
     assert.equal((await s.api('POST', '/api/christmases', { year: 2032, date: '2032-12-24', guest_ids: 'tous' })).status, 400);

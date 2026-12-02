@@ -87,6 +87,13 @@ describe('modification, filtres et suppression', () => {
     assert.equal(r.body[0].first_name, 'Bob');
   });
 
+  test("le prénom composé d'un bénéficiaire n'est pas coupé dans la liste des cadeaux", async () => {
+    const jp = (await s.api('POST', '/api/contacts', { first_name: 'Jean Pierre', last_name: 'Martin' })).body;
+    await newGift({ contact_id: jp.id, description: 'Prénom composé' });
+    const [g] = (await s.api('GET', `/api/gifts?contact_id=${jp.id}`)).body;
+    assert.deepEqual([g.first_name, g.last_name], ['Jean Pierre', 'Martin']);
+  });
+
   test('supprimer un cadeau', async () => {
     const g = await newGift({ contact_id: alice.id, description: 'À jeter' });
     assert.equal((await s.api('DELETE', `/api/gifts/${g.id}`)).status, 200);

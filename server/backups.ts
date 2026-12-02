@@ -74,8 +74,10 @@ export function restoreBackup(name: unknown): boolean {
 
 /** Fait la sauvegarde quotidienne si elle manque, puis ne garde que les 7 plus récentes. */
 export function dailyBackup(): void {
-  const today = new Date().toISOString().slice(0, 10);
+  // « aujourd'hui » au sens du fuseau du serveur (TZ), pas en UTC
+  const day = (d: Date) => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+  const today = day(new Date());
   let daily = listBackups().filter((b) => b.origin === 'daily');
-  if (!daily.some((b) => b.created_at.startsWith(today))) { createBackup('daily'); daily = listBackups().filter((b) => b.origin === 'daily'); }
+  if (!daily.some((b) => day(new Date(b.created_at)) === today)) { createBackup('daily'); daily = listBackups().filter((b) => b.origin === 'daily'); }
   for (const b of daily.slice(KEEP_DAILY)) fs.rmSync(path.join(BACKUP_DIR, b.name), { force: true });
 }

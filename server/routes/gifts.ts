@@ -1,4 +1,5 @@
 // Cadeaux, parts et soldes, Noëls partagés, calendrier.
+import { round2 } from '../../shared/money.ts';
 import { all, get, run, insert, update, tx } from '../db.ts';
 import { hydrate, giftsWhere } from '../gifts.ts';
 import { birthdayGifts, christmasGifts, christmasSummary, christmasesWhere, birthdayGiftState, contactRows, nextBirthday, ymd, today, parseYmd } from '../logic.ts';
@@ -127,8 +128,7 @@ route('GET', '/api/gifts', ({ query }) => {
   if (cid) { w.push('g.id IN (SELECT gift_id FROM gift_people WHERE contact_id=?)'); p.push(cid); }
   return giftsWhere(w.join(' AND '), ...p).map((g) => {
     const first = g.people[0];
-    const [first_name, ...rest] = (first?.name ?? '').split(' ');
-    return { ...g, first_name, last_name: rest.join(' ') || null, photo: first?.photo ?? null };
+    return { ...g, first_name: first?.first_name ?? '', last_name: first?.last_name ?? null, photo: first?.photo ?? null };
   });
 });
 
@@ -170,11 +170,11 @@ route('GET', '/api/balances', () => {
   const gifts = giftsWhere("g.direction='given' AND g.id IN (SELECT gift_id FROM gift_shares WHERE is_payer=1)");
   const people = new Map<string, Balance>();
   const add = (e: BalanceEntry) => {
-    const key = e.contact_id ? `c${e.contact_id}` : `n${e.name.toLowerCase()}`;
+    const key = e.contact_id ? `c${e.contact_id}` : `n${e.name.trim().toLowerCase()}`;
     if (!people.has(key)) people.set(key, { contact_id: e.contact_id, name: e.name, owes_me: 0, i_owe: 0, entries: [] });
     const b = people.get(key)!;
     b.entries.push(e);
-    b[e.direction] = Math.round((b[e.direction] + e.amount) * 100) / 100;
+    b[e.direction] = round2(b[e.direction] + e.amount);
   };
   for (const g of gifts) {
     const payer = g.shares.find((s) => s.is_payer)!;
@@ -209,6 +209,11 @@ route('POST', '/api/balances/link', ({ body }) => {
 
 // ---------- Noëls (événements partagés par plusieurs invités) ----------
 const christmasById = (id: unknown): Christmas | undefined => christmasesWhere('x.id=?', Number(id) || 0)[0];
+/** Un Noël tombe dans son année, ou au plus tard en janvier suivant (fêté en retard). */
+function checkYear(year: number, date: string) {
+  const [y, m] = date.split('-').map(Number);
+  if (y !== year && !(y === year + 1 && m === 1)) throw bad('La date ne correspond pas à l’année de ce Noël');
+}
 const sameEvent = (year: number, date: string, label: string | null, except = 0) =>
   get<{ id: number }>("SELECT id FROM christmases WHERE year=? AND date=? AND IFNULL(label,'')=IFNULL(?,'') AND id<>?", year, date, label, except);
 const conflict = () => new HttpError(409, 'Ce Noël existe déjà (même année, date et libellé)');
@@ -237,6 +242,7 @@ route('GET', '/api/christmases/:id', ({ params }) => christmasById(params.id) ??
 
 route('POST', '/api/christmases', ({ body }) => {
   const f = fields(christmasShape, body) as { year: number; date: string; label: string | null };
+  checkYear(f.year, f.date);
   const guests = 'guest_ids' in body ? contactIds(body.guest_ids, 'guest_ids') : [];
   if ('contact_id' in body) {
     // compatibilité : ajoute la personne au Noël existant, ou le crée
@@ -262,6 +268,7 @@ route('PUT', '/api/christmases/:id', ({ params, body }) => {
   if (!cur) throw notFound();
   const f = fields(christmasShape, body, true);
   const next = { ...cur, ...f };
+  checkYear(next.year, next.date);
   if (sameEvent(next.year, next.date, next.label, cur.id)) throw conflict();
   update('christmases', cur.id, f);
   return christmasById(cur.id);

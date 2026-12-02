@@ -13,6 +13,7 @@ import { Dialog, DialogContent } from './ui/dialog';
 import { Button } from './ui/button';
 import { Field, Input, Select, Textarea } from './ui/field';
 import { Checkbox, Switch } from './ui/checkbox';
+import { shareDues, costForMe } from '@shared/money.ts';
 import type { Christmas, Gift, GiftStatus, Occasion, Visit } from '@shared/types.ts';
 
 // ---------- contexte ----------
@@ -131,11 +132,9 @@ function GiftForm({ gift, contactIds = [], occasion, year, christmasId, directio
 
   // aperçu du partage : parts fixées, le reste à parts égales
   const priceNum = num(price);
-  const fixed = shares.reduce((t, s) => t + (num(s.amount) ?? 0), 0);
-  const open = shares.filter((s) => num(s.amount) == null).length;
-  const each = priceNum != null && open ? Math.max(0, priceNum - fixed) / open : null;
-  const me = shares.find((s) => s.is_me);
-  const myCost = grouped ? (me ? num(me.amount) ?? each : 0) : priceNum;
+  const dues = grouped ? shareDues(priceNum, shares.map((s) => ({ amount: num(s.amount) }))) : [];
+  const each = dues.find((_, i) => num(shares[i].amount) == null) ?? null;
+  const myCost = costForMe({ direction: given ? 'given' : 'received', price: priceNum }, shares.map((s, i) => ({ is_me: s.is_me, due: dues[i] ?? null })).filter(() => grouped));
   const setShare = (key: number, p: Partial<ShareRow>) => setShares((xs) => xs.map((s) => (s.key === key ? { ...s, ...p } : p.is_payer ? { ...s, is_payer: false } : s)));
 
   const { submit, busy } = useSubmit(async () => {

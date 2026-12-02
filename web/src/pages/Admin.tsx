@@ -50,8 +50,8 @@ function Groups() {
   const order = useAction((ids: number[]) => api('/api/groups/order', 'PUT', { ids }));
   const move = (i: number, d: -1 | 1) => { const ids = groups.map((g) => g.id); [ids[i], ids[i + d]] = [ids[i + d], ids[i]]; order.mutate(ids); };
   return (
-    <Section title="Groupes et fréquence des visites">
-      <p className="mb-3 max-w-prose text-sm text-muted">Nombre de jours sans se voir avant qu’un contact apparaisse dans « À revoir ». Vide : pas de suivi pour ce groupe. Chaque fiche peut avoir sa propre fréquence.</p>
+    <Section title="Groupes et seuils de visite">
+      <p className="mb-3 max-w-prose text-sm text-muted">Nombre de jours sans se voir avant qu’un contact apparaisse dans « À revoir ». Vide : pas de suivi pour ce groupe. Chaque fiche peut avoir son propre seuil.</p>
       <div className="hidden grid-cols-[1fr_110px_auto] gap-2 pb-1 text-xs text-muted sm:grid"><span>Groupe</span><span>Jours</span></div>
       <ul>{groups.map((g, i) => <GroupRow key={g.id} g={g} first={i === 0} last={i === groups.length - 1} onMove={(d) => move(i, d)} />)}</ul>
       <form className="mt-3 flex gap-2" onSubmit={(e) => { e.preventDefault(); add.mutate(undefined, { onSuccess: () => setLabel('') }); }}>

@@ -65,6 +65,14 @@ describe('parts d\'un cadeau groupé', () => {
     assert.equal(g.my_share, 30);
   });
 
+  test("un prix qui ne se divise pas juste est réparti au centime près, sans perte", async () => {
+    const g = await gift({ contact_ids: [maman.id], price: 100, shares: [{ is_me: true }, { name: 'A' }, { name: 'B' }] });
+    const dues = g.shares.map((x) => x.due);
+    assert.equal(Math.round(dues.reduce((t, d) => t + d, 0) * 100), 10000);
+    assert.deepEqual([...dues].sort(), [33.33, 33.33, 33.34]);
+    assert.equal(g.cost_for_me, g.shares.find((x) => x.is_me).due);
+  });
+
   test('un cadeau non groupé me coûte son prix ; un cadeau reçu ne me coûte rien', async () => {
     assert.equal((await gift({ contact_ids: [papa.id], price: 25 })).cost_for_me, 25);
     const r = await gift({ contact_ids: [papa.id], direction: 'received', price: 25, shares: [{ is_me: true }] });

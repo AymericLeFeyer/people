@@ -1,27 +1,11 @@
-// Cadeaux : lecture avec bénéficiaires et parts, calcul de ce que coûte un cadeau pour moi.
+// Cadeaux : lecture avec bénéficiaires et parts.
 import { all } from './db.ts';
+import { shareDues, costForMe } from '../shared/money.ts';
 import type { Gift, GiftRow, GiftShare, GiftPerson } from '../shared/types.ts';
 
-const round2 = (n: number) => Math.round(n * 100) / 100;
 const fullName = (c: { first_name?: string | null; last_name?: string | null }) => [c.first_name, c.last_name].filter(Boolean).join(' ');
 
 type ShareRow = Omit<GiftShare, 'due' | 'display_name'> & { first_name: string | null; last_name: string | null };
-
-/** Montant dû par chaque part : les parts sans montant se partagent également le reste du prix. */
-export function shareDues(price: number | null, shares: { amount: number | null }[]): (number | null)[] {
-  const fixed = shares.reduce((t, s) => t + (s.amount ?? 0), 0);
-  const open = shares.filter((s) => s.amount == null).length;
-  const each = price == null || !open ? null : round2(Math.max(0, price - fixed) / open);
-  return shares.map((s) => s.amount ?? each);
-}
-
-/** Ce que le cadeau me coûte : rien s'il est reçu, ma part s'il est groupé, sinon son prix. */
-export function costForMe(g: Pick<GiftRow, 'direction' | 'price'>, shares: Pick<GiftShare, 'is_me' | 'due'>[]): number | null {
-  if (g.direction === 'received') return 0;
-  if (!shares.length) return g.price;
-  const me = shares.find((s) => s.is_me);
-  return me ? me.due : 0;
-}
 
 /** Complète des lignes de cadeaux avec leurs personnes et leurs parts. */
 export function hydrate(rows: GiftRow[]): Gift[] {
@@ -33,7 +17,7 @@ export function hydrate(rows: GiftRow[]): Gift[] {
     `SELECT gp.gift_id, c.id, c.first_name, c.last_name, c.photo FROM gift_people gp JOIN contacts c ON c.id = gp.contact_id
      WHERE gp.gift_id IN (${ph}) ORDER BY c.first_name COLLATE NOCASE, c.id`, ...ids)) {
     if (!people.has(p.gift_id)) people.set(p.gift_id, []);
-    people.get(p.gift_id)!.push({ id: p.id, name: fullName(p), photo: p.photo });
+    people.get(p.gift_id)!.push({ id: p.id, name: fullName(p), first_name: p.first_name, last_name: p.last_name, photo: p.photo });
   }
   const shares = new Map<number, ShareRow[]>();
   for (const s of all<ShareRow>(`SELECT s.*, c.first_name, c.last_name FROM gift_shares s LEFT JOIN contacts c ON c.id = s.contact_id

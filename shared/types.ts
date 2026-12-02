@@ -1,4 +1,4 @@
-// Types des données échangées entre le serveur et l'interface (voir GLOSSARY.md pour le vocabulaire).
+// Types des données échangées entre le serveur et l'interface.
 
 export type VisitKind = 'visit' | 'news';
 export type GiftDirection = 'given' | 'received';
@@ -70,7 +70,7 @@ export interface Visit {
 export interface Group {
   id: number;
   label: string;
-  /** Seuil en jours ; null = pas de suivi de fréquence pour ce groupe. */
+  /** Seuil en jours ; null = pas de suivi pour ce groupe. */
   days: number | null;
   position: number;
   count?: number;
@@ -108,7 +108,7 @@ export interface GiftShare {
   display_name: string;
 }
 
-export interface GiftPerson { id: number; name: string; photo: string | null }
+export interface GiftPerson { id: number; name: string; first_name: string; last_name: string | null; photo: string | null }
 
 export interface Gift extends GiftRow {
   /** Bénéficiaires (cadeau offert) ou donateurs (cadeau reçu). */

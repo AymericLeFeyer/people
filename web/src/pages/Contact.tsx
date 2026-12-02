@@ -89,12 +89,12 @@ function ContactForm({ c, onSaved }: { c?: ContactView; onSaved: (id: number) =>
             {meta?.groups.map((g) => <option key={g.id} value={g.id}>{g.label}{g.days ? ` (tous les ${g.days} j)` : ''}</option>)}
           </Select>
         </Field>
-        <Field label="Fréquence perso (jours)" hint="Remplace celle du groupe pour cette personne." htmlFor="c-freq">
+        <Field label="Seuil perso (jours)" hint="Remplace celui du groupe pour cette personne." htmlFor="c-freq">
           <Input id="c-freq" type="number" min={1} value={f.freq_days} onChange={(e) => set('freq_days', e.target.value)} placeholder={groupDays ? `Groupe : ${groupDays} j` : 'Aucune'} />
         </Field>
       </div>
       <div className="grid gap-0.5 rounded-lg bg-sunken/60 px-3 py-2">
-        <CheckRow checked={f.track} onChange={(v) => set('track', v)} hint="Apparaît dans « À revoir » quand le délai est dépassé.">Suivre la fréquence des visites</CheckRow>
+        <CheckRow checked={f.track} onChange={(v) => set('track', v)} hint="Apparaît dans « À revoir » quand le délai est dépassé.">Suivre les visites</CheckRow>
         <CheckRow checked={f.gift_birthday} onChange={(v) => set('gift_birthday', v)}>J’offre un cadeau d’anniversaire</CheckRow>
         <CheckRow checked={f.gift_christmas} onChange={(v) => set('gift_christmas', v)}>J’offre un cadeau de Noël</CheckRow>
         <CheckRow checked={f.hidden} onChange={(v) => set('hidden', v)} hint="Absent de l’accueil et des listes, sans rien supprimer.">Masquer ce contact</CheckRow>

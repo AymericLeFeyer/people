@@ -59,6 +59,6 @@ npm test             # API, logique et migrations (npm run coverage : avec le se
 npm run build && npm run e2e   # parcours dans un vrai navigateur
 ```
 
-Les tests d'API lancent le vrai serveur dans un dossier temporaire et passent par HTTP (voir `docs/adr/0004-tests-api-boite-noire.md`) ; la synchro Google est testée avec un faux Google, sans réseau.
+Les tests d'API lancent le vrai serveur dans un dossier temporaire et passent par HTTP ; la synchro Google est testée avec un faux Google, sans réseau.
 
 Les tests de bout en bout (`e2e/`, Playwright) servent l'interface compilée sur une base vide. Sans navigateur Playwright installé, utilise celui de la machine : `PW_CHANNEL=msedge npm run e2e` (ou `chrome`), sinon `npx playwright install chromium`.

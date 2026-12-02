@@ -1,4 +1,5 @@
 // Soldes des cadeaux groupés : qui me doit quoi, ce que je dois, et rattacher un nom à une fiche.
+import { round2 } from '@shared/money.ts';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
@@ -50,8 +51,7 @@ export function Balances() {
             <section key={b.contact_id ?? b.name} className="rounded-xl border border-line bg-surface">
               <header className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-line px-4 py-3">
                 <h2 className="flex-1 font-display text-lg font-semibold">{b.contact_id ? <Link to={`/contacts/${b.contact_id}`} className="hover:underline">{b.name}</Link> : b.name}</h2>
-                {b.owes_me > 0 && <span className="text-holly">Te doit <b>{eur(b.owes_me)}</b></span>}
-                {b.i_owe > 0 && <span className="text-berry">Tu lui dois <b>{eur(b.i_owe)}</b></span>}
+                <NetBalance owesMe={b.owes_me} iOwe={b.i_owe} />
                 {!b.contact_id && <LinkName name={b.name} />}
               </header>
               <ul>
@@ -68,5 +68,18 @@ export function Balances() {
         </div>
       )}
     </>
+  );
+}
+
+/** Solde d'une personne : ce qu'elle me doit moins ce que je lui dois, avec le détail s'il y a les deux. */
+function NetBalance({ owesMe, iOwe }: { owesMe: number; iOwe: number }) {
+  const net = round2(owesMe - iOwe);
+  return (
+    <span className="text-right">
+      {net > 0 && <span className="text-holly">Te doit <b>{eur(net)}</b></span>}
+      {net < 0 && <span className="text-berry">Tu lui dois <b>{eur(-net)}</b></span>}
+      {net === 0 && <span className="text-muted">Quittes</span>}
+      {owesMe > 0 && iOwe > 0 && <span className="block text-xs text-muted">{eur(owesMe)} dus, {eur(iOwe)} à rendre</span>}
+    </span>
   );
 }

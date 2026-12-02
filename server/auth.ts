@@ -1,4 +1,4 @@
-// Authentification à mot de passe unique (voir docs/adr/0003-authentification-integree.md).
+// Authentification à mot de passe unique.
 import crypto from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
 import { db, get, run, getSetting, setSetting } from './db.ts';

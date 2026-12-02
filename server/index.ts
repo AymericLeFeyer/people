@@ -148,9 +148,10 @@ const server = http.createServer(async (req, res) => {
   try {
     await handle(req, res, url, send);
   } catch (e) {
-    const err = e as HttpError;
-    if (!(e instanceof HttpError)) console.error(e);
-    if (!res.headersSent) send(err.status || 500, { error: err.message || 'Erreur serveur' });
+    // le détail d'une erreur imprévue reste dans les journaux : il ne doit pas fuiter vers le client
+    const known = e instanceof HttpError;
+    if (!known) console.error(e);
+    if (!res.headersSent) send(known ? e.status : 500, { error: known ? e.message : 'Erreur serveur' });
     else res.destroy();
   }
 });

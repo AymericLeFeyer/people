@@ -1,4 +1,5 @@
 import { all } from './db.ts';
+import { round2 } from '../shared/money.ts';
 import { giftsWhere, personGifts } from './gifts.ts';
 import type { Contact, ContactView, Gift, GiftEntry, GiftInfo, Group, Christmas, ChristmasSummary, NextBirthday, Occasion, BirthdayGiftState } from '../shared/types.ts';
 
@@ -129,11 +130,10 @@ export function christmasSummary(list: GiftEntry[], year: number): ChristmasSumm
     cost += c; price += g.price ?? 0;
     if (g.status === 'idea') remaining += c; else spent += c;
   }
-  const r = (n: number) => Math.round(n * 100) / 100;
   const noels = all<{ n: number }>('SELECT COUNT(*) AS n FROM christmases WHERE year=?', year)[0].n;
   return {
-    total, done, wrapped, received, ordered, idea, none, budget: r(cost),
-    noels, to_do: total, without_idea: none, cost_for_me: r(cost), spent: r(spent), remaining: r(remaining), total_price: r(price),
+    total, done, wrapped, received, ordered, idea, none, budget: round2(cost),
+    noels, to_do: total, without_idea: none, cost_for_me: round2(cost), spent: round2(spent), remaining: round2(remaining), total_price: round2(price),
   };
 }
 
