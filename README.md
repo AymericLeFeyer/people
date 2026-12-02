@@ -11,6 +11,20 @@ npm run demo         # même chose avec des données fictives, sur http://localh
 
 Les données sont dans `data/` (SQLite + photos) : copie ce dossier pour sauvegarder.
 
+En local (`npm start`), l'app n'écoute que sur `127.0.0.1` et peut tourner sans mot de passe.
+
+## Déployer (Docker / Portainer)
+
+Variables d'environnement de la stack (`docker-compose.yml`) :
+
+| Variable | Rôle |
+|---|---|
+| `PEOPLE_PASSWORD_HASH` | **Obligatoire.** Empreinte du mot de passe, générée avec `docker run --rm -it ghcr.io/aymericlefeyer/people node hash-password.js` |
+| `PUBLIC_URL` | Adresse publique en `https://…` (cookie sécurisé, redirection OAuth Google) |
+| `TZ` | Fuseau horaire (défaut `Europe/Paris`) |
+
+Sans mot de passe, l'image refuse de démarrer. `PEOPLE_PASSWORD` (en clair) est aussi accepté, avec un avertissement. Changer le mot de passe déconnecte toutes les sessions. Après 5 essais ratés, la connexion est bloquée 30 s, puis un délai qui double jusqu'à 15 min.
+
 ## Fonctionnement
 
 - **Groupes** : Famille proche, Amis proches, Famille, Amis, Connaissances. Le seuil (en jours) de chaque groupe se règle dans **Admin**.

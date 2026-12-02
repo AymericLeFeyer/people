@@ -19,8 +19,8 @@ const freePort = () => new Promise((resolve, reject) => {
  * Démarre une instance isolée. `env` complète l'environnement (ex. mot de passe).
  * Renvoie { url, dataDir, api, raw, stop }.
  */
-export async function startServer({ env = {}, expectFailure = false } = {}) {
-  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'people-test-'));
+export async function startServer({ env = {}, expectFailure = false, dataDir: reuse, keepData = false } = {}) {
+  const dataDir = reuse || fs.mkdtempSync(path.join(os.tmpdir(), 'people-test-'));
   const port = await freePort();
   const child = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', 'server.js'], {
     cwd: ROOT,
@@ -35,8 +35,8 @@ export async function startServer({ env = {}, expectFailure = false } = {}) {
 
   if (expectFailure) {
     const code = await Promise.race([exited, new Promise((r) => setTimeout(() => r('timeout'), 5000))]);
-    if (code === 'timeout') child.kill();
-    fs.rmSync(dataDir, { recursive: true, force: true });
+    if (code === 'timeout') { child.kill(); await exited; }
+    if (!keepData) fs.rmSync(dataDir, { recursive: true, force: true });
     return { code, output };
   }
 
@@ -68,12 +68,19 @@ export async function startServer({ env = {}, expectFailure = false } = {}) {
     return { status: r.status, body: parsed, headers: r.headers };
   };
   const setCookie = (c) => { cookie = c; };
+  /** Se connecte et garde le cookie de session pour les appels suivants. */
+  const login = async (password) => {
+    const r = await api('POST', '/api/login', { password });
+    const c = r.headers.get('set-cookie');
+    if (r.status === 200 && c) cookie = c.split(';')[0];
+    return r;
+  };
   const stop = async () => {
     child.kill();
     await exited;
-    fs.rmSync(dataDir, { recursive: true, force: true });
+    if (!keepData) fs.rmSync(dataDir, { recursive: true, force: true });
   };
-  return { url, dataDir, api, raw, stop, setCookie, output: () => output };
+  return { url, dataDir, api, raw, stop, setCookie, login, cookie: () => cookie, output: () => output };
 }
 
 // ---------- dates relatives, calculées sans passer par le code testé ----------

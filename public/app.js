@@ -9,11 +9,22 @@ const NEXT_STATUS = { idea: 'ordered', ordered: 'received', received: 'wrapped',
 const eur = (n) => (n == null ? '' : new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR', maximumFractionDigits: 2 }).format(n));
 const state = { meta: null, contacts: null, tab: {}, filters: { q: '', cat: '', status: '', sort: 'name' } };
 
+class AuthRequired extends Error {}
 async function api(path, method = 'GET', body) {
   const r = await fetch(path, { method, headers: body ? { 'content-type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
   const j = await r.json().catch(() => ({}));
+  if (r.status === 401 && path !== '/api/login') { showLogin(); throw new AuthRequired(j.error || 'Connexion requise'); }
   if (!r.ok) throw new Error(j.error || `Erreur ${r.status}`);
   return j;
+}
+function showLogin() {
+  closeModal();
+  document.body.classList.add('logged-out');
+  $('#main').innerHTML = `<section class="card login"><h1>🫂 People</h1>
+    <form data-form="login"><div class="field"><label for="login-pw">Mot de passe</label>
+    <input id="login-pw" type="password" name="password" autocomplete="current-password" required autofocus></div>
+    <button class="primary">Se connecter</button></form></section>`;
+  $('#login-pw')?.focus();
 }
 function toast(msg, err = false) {
   const t = $('#toast'); t.textContent = msg; t.className = err ? 'err' : ''; t.hidden = false;
@@ -370,7 +381,7 @@ pages.gifts = async (main) => {
 
 // ---------- admin ----------
 pages.admin = async (main, _, query) => {
-  const [settings, gs] = await Promise.all([api('/api/settings'), api('/api/google/status')]);
+  const [settings, gs, session] = await Promise.all([api('/api/settings'), api('/api/google/status'), api('/api/session')]);
   const o = gs.options;
   const chk = (k, label, hint) => `<label class="check" style="margin-bottom:8px"><input type="checkbox" data-change="g-opt" data-key="${k}" ${o[k] ? 'checked' : ''}><span>${label}${hint ? `<div class="hint" style="margin:0">${hint}</div>` : ''}</span></label>`;
   const r = gs.last_result;
@@ -405,7 +416,8 @@ pages.admin = async (main, _, query) => {
 
     <section class="card"><div class="card-head"><h2>💾 Données</h2></div>
       <p class="muted" style="margin-top:0">Tout est stocké en local dans le dossier <code>data/</code> (base SQLite + photos). Copie ce dossier pour sauvegarder.</p>
-      <div class="row"><a class="btn" href="/api/export" download="people-export.json">⬇ Exporter (JSON)</a><button data-act="import">⬆ Importer (remplace tout)</button></div></section>`;
+      <div class="row"><a class="btn" href="/api/export" download="people-export.json">⬇ Exporter (JSON)</a><button data-act="import">⬆ Importer (remplace tout)</button></div></section>
+    ${session.auth_required ? `<section class="card"><div class="card-head"><h2>🔒 Session</h2></div><button data-act="logout">Se déconnecter</button></section>` : ''}`;
 };
 
 function syncSummary(r) {
@@ -534,6 +546,7 @@ const actions = {
   'cycle-gift': async (el) => { await api(`/api/gifts/${el.dataset.id}`, 'PUT', { status: NEXT_STATUS[el.dataset.status] }); refresh(); },
   tab: (el) => { state.tab.gifts = el.dataset.tab; refresh(); },
   'g-sync': async (el) => { el.disabled = true; el.textContent = '⏳ Synchronisation…'; try { const r = await api('/api/google/sync', 'POST'); state.contacts = null; toast(r.errors.length ? 'Synchro terminée avec des erreurs' : 'Synchro terminée ✓', !!r.errors.length); } finally { refresh(); } },
+  logout: async () => { await api('/api/logout', 'POST'); state.meta = null; state.contacts = null; showLogin(); },
   'g-disconnect': async () => { if (!confirm('Déconnecter Google ? (Les données locales sont conservées.)')) return; await api('/api/google/disconnect', 'POST'); refresh(); },
   import: () => {
     const input = document.createElement('input'); input.type = 'file'; input.accept = 'application/json';
@@ -545,6 +558,10 @@ const actions = {
 };
 
 const forms = {
+  async login(fd) {
+    await api('/api/login', 'POST', { password: fd.get('password') });
+    document.body.classList.remove('logged-out'); state.meta = null; state.contacts = null; render();
+  },
   async contact(fd, el) {
     const b = Object.fromEntries(fd.entries());
     for (const k of ['track', 'gift_birthday', 'gift_christmas', 'hidden']) b[k] = fd.has(k);
@@ -600,12 +617,12 @@ document.addEventListener('click', async (e) => {
   if (e.target.closest('[data-stop]')) return;
   const el = e.target.closest('[data-act]'); if (!el || !actions[el.dataset.act]) return;
   e.preventDefault();
-  try { await actions[el.dataset.act](el, e); } catch (err) { toast(err.message, true); }
+  try { await actions[el.dataset.act](el, e); } catch (err) { if (!(err instanceof AuthRequired)) toast(err.message, true); }
 });
 document.addEventListener('submit', async (e) => {
   const el = e.target.closest('[data-form]'); if (!el) return;
   e.preventDefault();
-  try { await forms[el.dataset.form](new FormData(el), el); } catch (err) { toast(err.message, true); }
+  try { await forms[el.dataset.form](new FormData(el), el); } catch (err) { if (!(err instanceof AuthRequired)) toast(err.message, true); }
 });
 document.addEventListener('change', async (e) => {
   const el = e.target.closest('[data-change]');
@@ -651,7 +668,7 @@ async function render() {
   try {
     if (!state.meta) state.meta = await api('/api/meta');
     await (pages[name] || pages.dashboard)(main, parts[1], new URLSearchParams(qs || ''));
-  } catch (err) { main.innerHTML = `<div class="card">⚠️ ${esc(err.message)}</div>`; }
+  } catch (err) { if (!(err instanceof AuthRequired)) main.innerHTML = `<div class="card">⚠️ ${esc(err.message)}</div>`; }
 }
 window.addEventListener('hashchange', () => { closeModal(); render(); scrollTo(0, 0); });
 render();

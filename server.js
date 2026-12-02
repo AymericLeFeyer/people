@@ -9,10 +9,29 @@ import {
   ymd, today, diffDays, parseYmd,
 } from './logic.js';
 import * as google from './google.js';
+import { configure, createAuth } from './auth.js';
 
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || '127.0.0.1'; // 0.0.0.0 dans Docker
 const PUBLIC = path.join(path.dirname(fileURLToPath(import.meta.url)), 'public');
+const PUBLIC_URL = (process.env.PUBLIC_URL || '').trim();
+
+let authConf;
+try { authConf = configure({ host: HOST }); } catch (e) { console.error(`
+  ✖ ${e.message}
+`); process.exit(1); }
+for (const w of authConf.warnings) console.warn(`  ⚠ ${w}`);
+const auth = createAuth(authConf, { secure: PUBLIC_URL.startsWith('https://') });
+
+/** Une requête qui modifie des données doit venir de l'app elle-même (défense contre le CSRF). */
+function sameOrigin(req) {
+  const origin = req.headers.origin;
+  if (!origin) return true;
+  let host;
+  try { host = new URL(origin).host; } catch { return false; }
+  if (host === req.headers.host) return true;
+  try { return !!PUBLIC_URL && host === new URL(PUBLIC_URL).host; } catch { return false; }
+}
 
 // ---------- mini routeur ----------
 const routes = [];
@@ -345,6 +364,30 @@ const server = http.createServer(async (req, res) => {
     res.end(isStr ? data : JSON.stringify(data));
   };
   try {
+    if (url.pathname === '/healthz') return send(200, 'ok');
+    if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method) && !sameOrigin(req)) throw new HttpError(403, 'Origine refusée');
+
+    // session
+    if (url.pathname === '/api/session' && req.method === 'GET') {
+      return send(200, { auth_required: auth.required, authenticated: auth.check(req).ok });
+    }
+    if (url.pathname === '/api/login' && req.method === 'POST') {
+      const body = await readBody(req);
+      const r = auth.login(body?.password);
+      const headers = {};
+      if (r.setCookie) headers['set-cookie'] = r.setCookie;
+      if (r.retryAfter) headers['retry-after'] = String(r.retryAfter);
+      return send(r.status, r.body, headers);
+    }
+    if (url.pathname === '/api/logout' && req.method === 'POST') {
+      return send(200, { ok: true }, { 'set-cookie': auth.logout(req) });
+    }
+    if (/^\/(api|auth|photos)\//.test(url.pathname)) {
+      const session = auth.check(req);
+      if (!session.ok) throw new HttpError(401, 'Connexion requise');
+      if (session.setCookie) res.setHeader('set-cookie', session.setCookie);
+    }
+
     // OAuth Google
     if (url.pathname === '/auth/google/start') {
       res.writeHead(302, { location: google.authUrl(PORT) }); return res.end();

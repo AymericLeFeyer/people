@@ -14,6 +14,9 @@ services:
       # Adresse publique en https://… : sert à l'URI de redirection OAuth Google
       # (<PUBLIC_URL>/auth/google/callback). Google exige https hors localhost.
       PUBLIC_URL: ${PUBLIC_URL:-}
+      # Obligatoire : empreinte du mot de passe, générée avec
+      #   docker run --rm -it ghcr.io/aymericlefeyer/people node hash-password.js
+      PEOPLE_PASSWORD_HASH: ${PEOPLE_PASSWORD_HASH:?Définis PEOPLE_PASSWORD_HASH}
     volumes:
       - people-data:/app/data
     ports:
