@@ -2,7 +2,7 @@
 
 # Node 24 exécute directement le TypeScript du serveur (suppression des types), sans étape de compilation.
 # Compilation de l'interface (React + Vite) : seul le dossier dist/ en sort.
-FROM node:24-bookworm-slim AS web
+FROM node:25-bookworm-slim AS web
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --ignore-scripts
@@ -10,12 +10,12 @@ COPY web/ ./web/
 COPY shared/ ./shared/
 RUN npm run build
 
-FROM node:24-bookworm-slim AS deps
+FROM node:25-bookworm-slim AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --ignore-scripts
 
-FROM node:24-bookworm-slim
+FROM node:25-bookworm-slim
 WORKDIR /app
 ENV NODE_ENV=production \
     HOST=0.0.0.0 \
