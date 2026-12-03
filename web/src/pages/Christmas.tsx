@@ -17,6 +17,7 @@ import { Badge } from '@/components/ui/badge';
 import { Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger } from '@/components/ui/menu';
 import { useDialogs } from '@/components/dialogs';
 import { useConfirm } from '@/components/confirm';
+import { Planning } from './Planning';
 import { FilterChips, GiftContext, matchesFilter, type GiftFilter, type Overview } from './Birthdays';
 import type { Christmas as Xmas, GiftEntry, ChristmasSummary } from '@shared/types.ts';
 
@@ -167,8 +168,13 @@ export function Christmas() {
   const [params, setParams] = useSearchParams();
   const now = new Date().getFullYear();
   const year = Number(params.get('annee')) || now;
-  const view = params.get('vue') === 'personnes' ? 'people' : 'events';
-  const set = (k: string, v: string) => { const p = new URLSearchParams(params); p.set(k, v); setParams(p, { replace: true }); };
+  const saved = (() => { try { return localStorage.getItem('xmasView'); } catch { return null; } })();
+  const vue = params.get('vue') ?? saved;
+  const view = vue === 'personnes' ? 'people' : vue === 'planning' ? 'planning' : 'events';
+  const set = (k: string, v: string) => {
+    if (k === 'vue') try { localStorage.setItem('xmasView', v); } catch { /* choix non mémorisé */ }
+    const p = new URLSearchParams(params); p.set(k, v); setParams(p, { replace: true });
+  };
   const { openChristmas } = useDialogs();
   const copy = useAction(() => api('/api/christmases/copy', 'POST', { from_year: year - 1, to_year: year }), 'Noëls repris de l’an dernier');
   const { data, isPending } = useQuery({ queryKey: ['overview', year], queryFn: () => api<Overview>(`/api/gifts/overview?year=${year}`) });
@@ -190,12 +196,12 @@ export function Christmas() {
           <Indicators s={data.christmas_summary} />
           <Progress s={data.christmas_summary} />
           <div className="relative mb-4 flex rounded-lg bg-sunken p-1 sm:w-fit" role="tablist">
-            {([['events', 'Par Noël'], ['people', 'Par personne']] as const).map(([v, l]) => (
-              <button key={v} role="tab" aria-selected={view === v} onClick={() => set('vue', v === 'people' ? 'personnes' : 'noels')}
+            {([['events', 'Par Noël'], ['planning', 'Planning'], ['people', 'Par personne']] as const).map(([v, l]) => (
+              <button key={v} role="tab" aria-selected={view === v} onClick={() => set('vue', v === 'people' ? 'personnes' : v === 'planning' ? 'planning' : 'noels')}
                 className={cn('flex-1 whitespace-nowrap rounded-md px-4 py-1.5 text-sm text-muted', view === v && 'bg-surface font-bold text-graphite shadow-sm')}>{l}</button>
             ))}
           </div>
-          {view === 'people' ? <ByPerson list={data.christmas} christmases={data.christmases} year={year} /> : (
+          {view === 'planning' ? <Planning list={data.christmas} christmases={data.christmases} year={year} /> : view === 'people' ? <ByPerson list={data.christmas} christmases={data.christmases} year={year} /> : (
             <div className="grid gap-4">
               {data.christmases.length === 0 && (
                 <div className="rounded-xl border border-dashed border-line px-4 py-8 text-center">

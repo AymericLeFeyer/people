@@ -30,12 +30,18 @@ export function StatusButton({ g }: { g: Gift }) {
   );
 }
 
-export function GiftChip({ g, christmases, showPeople, forContact }: { g: Gift; christmases?: Christmas[]; showPeople?: boolean; forContact?: number }) {
+/** Cadeau en cours de glisser-déposer (page Planning). */
+export const drag: { gift: Gift | null } = { gift: null };
+
+export function GiftChip({ g, christmases, showPeople, forContact, draggable }: { g: Gift; christmases?: Christmas[]; showPeople?: boolean; forContact?: number; draggable?: boolean }) {
   const { openGift } = useDialogs();
   const x = g.christmas_id && christmases?.find((c) => c.id === g.christmas_id);
   const others = forContact ? g.people.filter((p) => p.id !== forContact) : g.people;
   return (
-    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-line bg-surface px-2.5 py-1.5">
+    <div className={cn('flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-line bg-surface px-2.5 py-1.5', draggable && 'cursor-grab active:cursor-grabbing')}
+      draggable={draggable || undefined}
+      onDragStart={draggable ? (e) => { drag.gift = g; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', String(g.id)); (e.currentTarget as HTMLElement).style.opacity = '.4'; } : undefined}
+      onDragEnd={draggable ? (e) => { drag.gift = null; (e.currentTarget as HTMLElement).style.opacity = ''; } : undefined}>
       {g.direction === 'given' ? <StatusButton g={g} /> : <span className="inline-flex items-center gap-1 rounded-full bg-sunken px-2 py-0.5 text-xs font-bold text-muted"><ArrowDownLeft className="size-3.5" />Reçu</span>}
       <span className="min-w-0 font-bold">{g.description}</span>
       {(showPeople || forContact) && others.length > 0 && (
