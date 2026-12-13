@@ -61,18 +61,22 @@ try {
   fs.mkdirSync(OUT, { recursive: true });
   const browser = await chromium.launch({ channel: process.env.PW_CHANNEL || undefined });
 
+  const dark = await open(browser, 'dark', false);
+  await shot(dark, '/', 'controle');
+  await shot(dark, '/', 'controle-carte', async (p) => {
+    await p.getByRole('button', { name: /Amis proches/ }).first().click();
+  });
+  await shot(dark, '/calendrier', 'calendrier-sombre');
+  await shot(dark, '/cadeaux/soldes', 'soldes-sombre');
+
   const light = await open(browser, 'light', false);
-  await shot(light, '/?noel=1', 'accueil');
+  await shot(light, '/', 'controle-clair');
   await shot(light, '/cadeaux/noel', 'noel');
   await shot(light, '/cadeaux/anniversaires', 'anniversaires');
   await shot(light, '/contacts', 'contacts');
 
-  const dark = await open(browser, 'dark', false);
-  await shot(dark, '/calendrier', 'calendrier-sombre');
-  await shot(dark, '/cadeaux/soldes', 'soldes-sombre');
-
-  const phone = await open(browser, 'light', true);
-  await shot(phone, '/?noel=1', 'mobile-accueil');
+  const phone = await open(browser, 'dark', true);
+  await shot(phone, '/', 'mobile-accueil');
   await shot(phone, '/cadeaux/noel', 'mobile-noel');
   await shot(phone, '/cadeaux/noel', 'mobile-cadeau', async (p) => {
     await p.getByRole('button', { name: 'Cadeau', exact: true }).first().click();

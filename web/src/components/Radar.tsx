@@ -257,7 +257,6 @@ export function EntourageScan({ contacts, groups, highlight, pick, onPick }: {
           {[0.25, 0.5, 0.75, 1].map((k) => (
             <circle key={k} r={R * k} fill="none" stroke={k === 0.5 ? 'var(--hud)' : 'var(--line)'} strokeOpacity={k === 0.5 ? 0.55 : 1} strokeWidth={k === 0.5 ? 0.6 : 0.4} strokeDasharray={k === 0.5 ? '2 2' : undefined} />
           ))}
-          <text x={2} y={-SEUIL - 2} fontSize="4.2" fill="var(--hud)" fillOpacity="0.8" className="font-mono uppercase tracking-widest">seuil</text>
           {sectors.map((s) => {
             const a0 = ((s.start - 90) * Math.PI) / 180, a1 = ((s.end - 90) * Math.PI) / 180;
             const lit = litSector === s.key;

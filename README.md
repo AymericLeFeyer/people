@@ -15,11 +15,21 @@ Qui tu n’as pas vu depuis trop longtemps, les anniversaires qui approchent, et
 
 <br/>
 
-<img src=".github/assets/accueil.png" alt="Accueil : contacts à revoir, anniversaires des 30 prochains jours et compte à rebours de Noël" width="900" />
+<img src=".github/assets/controle.png" alt="Centre de contrôle : scan de l’entourage, « En bref » et indices" width="900" />
 
 </div>
 
 ## Ce que ça fait
+
+### 🛰️ Le centre de contrôle
+Toi au centre, chaque personne suivie est un point : plus elle est loin, plus ça fait longtemps. L’anneau pointillé, c’est le seuil de son groupe ; un secteur par groupe, avec son étiquette dans un coin. À droite, « En bref » résume qui attend de tes nouvelles, les anniversaires et Noël, et les indices notent le lien, le rythme et l’avancement des cadeaux. Un clic sur un groupe, une personne ou un indice ouvre sa fiche.
+
+<table>
+<tr>
+<td width="50%"><img src=".github/assets/controle-carte.png" alt="Fiche d’un groupe ouverte sur le scan" /></td>
+<td width="50%"><img src=".github/assets/controle-clair.png" alt="Centre de contrôle en thème clair" /></td>
+</tr>
+</table>
 
 <table>
 <tr>
@@ -69,7 +79,7 @@ Un cadeau commun pour plusieurs personnes, des parts égales ou fixées, qui a p
 
 <table>
 <tr>
-<td width="33%"><img src=".github/assets/mobile-accueil.png" alt="Accueil sur mobile" /></td>
+<td width="33%"><img src=".github/assets/mobile-accueil.png" alt="Centre de contrôle sur mobile" /></td>
 <td width="33%"><img src=".github/assets/mobile-noel.png" alt="Noël sur mobile" /></td>
 <td width="33%"><img src=".github/assets/mobile-cadeau.png" alt="Saisie d’un cadeau groupé sur mobile" /></td>
 </tr>
