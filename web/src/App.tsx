@@ -44,7 +44,8 @@ export function App() {
           <Route path="/cadeaux/historique" element={<History />} />
           <Route path="/cadeaux/soldes" element={<Balances />} />
           <Route path="/calendrier" element={<Calendar />} />
-          <Route path="/admin" element={<Admin />} />
+          <Route path="/reglages" element={<Admin />} />
+          <Route path="/admin" element={<Navigate to="/reglages" replace />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </Layout>

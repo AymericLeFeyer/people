@@ -1,10 +1,10 @@
 // Accueil du thème Vibe Design : centre de contrôle, sur le modèle de Health. À gauche le scan de l'entourage ;
-// à droite « En bref » (une pastille par sujet) et les indices. Le thème Legacy garde son accueil (Home).
+// à droite « En bref » (une pastille par sujet) et les indices.
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import { Activity, Cake, Handshake, MessageCircle, TreePine, UserPlus } from 'lucide-react';
-import { BriefTag, Gauge, HudPop, HudStat, PageHeader, Panel, longDate, useDismiss, useMedia, cx, type HudTone } from 'vibe-design';
+import { BriefTag, Indices, type IndexItem, HudPop, HudStat, PageHeader, Panel, longDate, useDismiss, useMedia, cx, type HudTone } from 'vibe-design';
 import { api } from '@/lib/api';
 import { useContacts, useMeta } from '@/lib/queries';
 import { eur, fmtDM, fullName, inDays, plural } from '@/lib/format';
@@ -13,13 +13,18 @@ import { useDialogs } from '@/components/dialogs';
 import { BirthdayState } from './Birthdays';
 import { EntourageScan, LEVEL, levelOf, type Highlight } from '@/components/Radar';
 import type { Dashboard } from './Home';
-import type { GiftEntry } from '@shared/types.ts';
+import type { ChristmasSummary, GiftEntry } from '@shared/types.ts';
 
 /** Cadeau d'anniversaire déjà en route (commandé, reçu, emballé ou offert). */
 const prepared = (e: GiftEntry) => e.current.some((g) => g.status !== 'idea');
 const pct = (n: number, of: number) => (of ? Math.round((n / of) * 100) : null);
 const names = (list: { first_name: string }[], n = 2) =>
   list.length <= n ? list.map((c) => c.first_name).join(' et ') : `${list.slice(0, n).map((c) => c.first_name).join(', ')} et ${list.length - n} autre${list.length - n > 1 ? 's' : ''}`;
+
+/** Où en sont les cadeaux de Noël : chaque cadeau compte une fois, à sa dernière étape. */
+const steps = (x: ChristmasSummary): [string, number][] => [
+  ['sans idée', x.none], ['à acheter', x.idea], ['à recevoir', x.ordered], ['à emballer', x.received], ['à offrir', x.wrapped],
+];
 
 type BriefKey = 'overdue' | 'birthdays' | 'christmas' | 'rhythm';
 
@@ -58,7 +63,7 @@ export function Control() {
       ...(x ? [{ key: 'christmas' as const, label: 'Noël', icon: TreePine, color: 'var(--holly)',
         tone: (x.summary.without_idea && x.days_left <= 14 ? 'bad' : x.summary.total - x.summary.done - x.summary.wrapped > 0 ? 'warn' : 'good') as HudTone,
         word: x.days_left >= 0 ? `J-${x.days_left}` : 'Passé',
-        text: `${plural(x.summary.total, 'cadeau')} prévus${x.summary.without_idea ? `, dont ${x.summary.without_idea} sans idée` : ''} ; reste ${eur(x.summary.remaining)} à dépenser.` }] : []),
+        text: steps(x.summary).filter(([, n]) => n).map(([w, n]) => `${n} ${w}`).join(' · ') || 'Tous les cadeaux sont offerts.' }] : []),
       { key: 'rhythm', label: 'Rythme', icon: Activity, color: 'var(--good)',
         tone: rhythm === null ? 'none' : rhythm >= 60 ? 'good' : rhythm >= 30 ? 'ok' : 'warn',
         text: `${plural(s.seen30, 'personne vue', 'personnes vues')} ou ${s.seen30 > 1 ? 'contactées' : 'contactée'} ces 30 derniers jours${rhythm !== null ? `, ${rhythm} % de ton entourage suivi` : ''}.` },
@@ -97,13 +102,13 @@ export function Control() {
       const s = d.christmas.summary;
       return <>
         <div className="mb-3 grid grid-cols-3 gap-2">
-          <HudStat label="Cadeaux" value={s.total} color="var(--holly)" />
-          <HudStat label="Sans idée" value={s.without_idea} />
-          <HudStat label="Noëls" value={s.noels} />
+          {steps(s).map(([w, n]) => <HudStat key={w} label={w} value={n} color={n ? 'var(--holly)' : undefined} />)}
+          <HudStat label="offerts" value={s.done} />
         </div>
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid grid-cols-3 gap-2">
           <HudStat label="Dépensé" value={eur(s.spent)} />
           <HudStat label="Reste" value={eur(s.remaining)} />
+          <HudStat label="Noëls" value={s.noels} />
         </div>
         <Link to="/cadeaux/noel" className="label mt-3 inline-block hover:text-hud" style={{ color: 'var(--holly)' }}>détails →</Link>
       </>;
@@ -119,10 +124,37 @@ export function Control() {
   };
 
   const s = d?.stats;
+  const indices = useMemo<IndexItem[]>(() => {
+    if (!d) return [];
+    const t = d.stats, x = d.christmas?.summary;
+    const bd = d.birthdays.filter((e) => e.contact.gift_birthday), ready = bd.filter(prepared).length;
+    const list: IndexItem[] = [
+      { key: 'lien', label: 'Lien', value: pct(t.tracked - t.overdue, t.tracked), color: 'var(--hud)', title: 'Indice de lien',
+        explain: <><p>La part des contacts suivis qui ont eu de tes nouvelles avant leur seuil (celui de leur groupe, ou le leur).</p>
+          <p><b>{t.tracked - t.overdue}</b> à jour sur <b>{t.tracked}</b> suivis, soit <b>{pct(t.tracked - t.overdue, t.tracked) ?? '—'} %</b>. Les {t.overdue} en retard sont les points rouges du scan.</p></> },
+      { key: 'rythme', label: 'Rythme', value: pct(t.seen30, t.tracked), color: 'var(--good)', title: 'Indice de rythme',
+        explain: <><p>Combien de personnes tu as vues ou dont tu as eu des nouvelles ces 30 derniers jours, rapporté au nombre de contacts suivis (une visite et des nouvelles comptent pareil, 100 au plus).</p>
+          <p><b>{t.seen30}</b> personnes sur <b>{t.tracked}</b> suivies, soit <b>{pct(t.seen30, t.tracked) ?? '—'} %</b>.</p></> },
+      { key: 'anniv', label: 'Anniv.', value: pct(ready, bd.length), color: 'var(--ochre)', title: 'Indice anniversaires',
+        explain: bd.length ? <><p>Parmi les anniversaires des 30 prochains jours pour lesquels tu offres un cadeau, la part dont le cadeau est déjà en route (commandé, reçu, emballé ou offert ; une simple idée ne compte pas).</p>
+          <p><b>{ready}</b> prêts sur <b>{bd.length}</b>, soit <b>{pct(ready, bd.length)} %</b>.</p></>
+          : <p>Aucun anniversaire avec cadeau dans les 30 prochains jours : l'indice attend le prochain.</p> },
+    ];
+    if (x) {
+      const bought = x.done + x.wrapped + x.received + x.ordered;
+      list.push(
+        { key: 'idees', label: 'Idées', value: pct(x.total - x.none, x.total), color: 'var(--holly)', title: 'Noël · idées',
+          explain: <><p>La part des cadeaux de Noël prévus qui ont au moins une idée.</p><p><b>{x.total - x.none}</b> sur <b>{x.total}</b> ; {x.none} encore sans idée.</p></> },
+        { key: 'achats', label: 'Achats', value: pct(bought, x.total), color: 'var(--holly)', title: 'Noël · achats',
+          explain: <><p>La part des cadeaux de Noël déjà achetés (commandés, reçus, emballés ou offerts).</p><p><b>{bought}</b> sur <b>{x.total}</b> ; {x.idea} à acheter.</p></> },
+        { key: 'budget', label: 'Budget', value: x.cost_for_me ? Math.round((x.spent / x.cost_for_me) * 100) : null, color: 'var(--holly)', title: 'Noël · budget',
+          explain: <><p>La part de ce que te coûtent les cadeaux de Noël (ta part des cadeaux groupés comprise) déjà dépensée.</p><p><b>{eur(x.spent)}</b> dépensés sur <b>{eur(x.cost_for_me)}</b> ; reste {eur(x.remaining)}.</p></> },
+      );
+    }
+    return list;
+  }, [d]);
   // la première pastille prend toute la largeur, et la dernière aussi quand elle resterait seule sur sa ligne
   const wide = (n: number) => n === 0 || (n === items.length - 1 && n % 2 === 1);
-  const x = d?.christmas?.summary;
-  const bdays = d?.birthdays.filter((e) => e.contact.gift_birthday) ?? [];
 
   return (
     <div className="space-y-5 lg:space-y-4">
@@ -160,22 +192,7 @@ export function Control() {
             </Panel>
 
             <Panel title="Indices" accent="var(--hud)">
-              <div className="grid grid-cols-3 gap-x-2 gap-y-3">
-                <Gauge label="Lien" value={pct(s.tracked - s.overdue, s.tracked)} color="var(--hud)" size={gauge}
-                  sub={<span className="num">{s.tracked - s.overdue}/{s.tracked} à jour</span>} />
-                <Gauge label="Rythme" value={pct(s.seen30, s.tracked)} color="var(--good)" size={gauge}
-                  sub={<span className="num">{s.seen30} vus · 30 j</span>} />
-                <Gauge label="Anniv." value={pct(bdays.filter(prepared).length, bdays.length)} color="var(--ochre)" size={gauge}
-                  sub={<span className="num">{bdays.length ? `${bdays.filter(prepared).length}/${bdays.length} prêts` : 'aucun à fêter'}</span>} />
-                {x && <>
-                  <Gauge label="Idées" value={pct(x.total - x.none, x.total)} color="var(--holly)" size={gauge}
-                    sub={<span className="num">{x.total - x.none}/{x.total}<span className="text-faint"> · Noël</span></span>} />
-                  <Gauge label="Achats" value={pct(x.done + x.wrapped + x.received + x.ordered, x.total)} color="var(--holly)" size={gauge}
-                    sub={<span className="num">{eur(x.spent)}<span className="text-faint"> / {eur(x.cost_for_me)}</span></span>} />
-                  <Gauge label="Prêts" value={pct(x.done + x.wrapped, x.total)} color="var(--holly)" size={gauge}
-                    sub={<span className="num">{x.done + x.wrapped}/{x.total}<span className="text-faint"> emballés</span></span>} />
-                </>}
-              </div>
+              <Indices size={gauge} items={indices} />
             </Panel>
           </div>
         </div>

@@ -1,6 +1,6 @@
 // Scan de l'entourage (thème Vibe Design), sur le modèle du scan corporel de Health : toi au centre, chaque contact
 // suivi est un point. Distance au centre = temps depuis la dernière nouvelle rapporté à son seuil (anneau pointillé
-// = seuil, bord = deux fois le seuil), un secteur par groupe, un balayage qui allume les points à son passage.
+// = seuil, bord « 2× seuil » = deux fois le seuil ou plus), un secteur par groupe, un balayage qui allume les points à son passage.
 // Étiquettes HUD reliées aux secteurs des groupes ; clic sur une étiquette ou un point : la fenêtre « // … ».
 import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { Link } from 'react-router';
@@ -175,22 +175,24 @@ export function EntourageScan({ contacts, groups, highlight, pick, onPick }: {
   const cx0 = size.w / 2, cy0 = size.h / 2 + 4;
   const rp = (D / 2) * (R / (R + M));
   const tagRefs = useRef<Record<number, HTMLButtonElement | null>>({});
-  const [lines, setLines] = useState<Record<number, string>>({});
+  // traits : de l'étiquette vers le centre du radar ; ils passent derrière le radar, le point marque leur entrée
+  const [lines, setLines] = useState<Record<number, { points: string; dot: [number, number] }>>({});
   useLayoutEffect(() => {
     if (!size.w) return;
-    const out: Record<number, string> = {};
-    for (const { s, mid, slot } of tags) {
+    const out: Record<number, { points: string; dot: [number, number] }> = {};
+    for (const { s, slot } of tags) {
       const t = tagRefs.current[s.key];
       if (!t) continue;
-      const a = ((mid - 90) * Math.PI) / 180;
-      const end = `${cx0 + rp * Math.cos(a)},${cy0 + rp * Math.sin(a)}`;
+      let x0: number, y0: number, ex: number, ey: number;
       if (slot.side === 'top' || slot.side === 'bottom') {
-        const x0 = t.offsetLeft + t.offsetWidth / 2, y0 = slot.side === 'top' ? t.offsetTop + t.offsetHeight : t.offsetTop;
-        out[s.key] = `${x0},${y0} ${x0},${y0 + (slot.side === 'top' ? 14 : -14)} ${end}`;
+        x0 = ex = t.offsetLeft + t.offsetWidth / 2; y0 = slot.side === 'top' ? t.offsetTop + t.offsetHeight : t.offsetTop;
+        ey = y0 + (slot.side === 'top' ? 14 : -14);
       } else {
-        const x0 = slot.side === 'left' ? t.offsetLeft + t.offsetWidth : t.offsetLeft, y0 = t.offsetTop + t.offsetHeight / 2;
-        out[s.key] = `${x0},${y0} ${x0 + (slot.side === 'left' ? 18 : -18)},${y0} ${end}`;
+        x0 = slot.side === 'left' ? t.offsetLeft + t.offsetWidth : t.offsetLeft; y0 = ey = t.offsetTop + t.offsetHeight / 2;
+        ex = x0 + (slot.side === 'left' ? 18 : -18);
       }
+      const a = Math.atan2(ey - cy0, ex - cx0);
+      out[s.key] = { points: `${x0},${y0} ${ex},${ey} ${cx0},${cy0}`, dot: [cx0 + rp * Math.cos(a), cy0 + rp * Math.sin(a)] };
     }
     setLines(out);
   }, [tags, size, cx0, cy0, rp]);
@@ -211,6 +213,16 @@ export function EntourageScan({ contacts, groups, highlight, pick, onPick }: {
       <ScanBackdrop label="Scan de l'entourage" />
 
       {size.w > 0 && <>
+        {/* traits vers les étiquettes : ils visent le centre et disparaissent derrière le radar */}
+        <svg className="pointer-events-none absolute inset-0 h-full w-full overflow-visible" aria-hidden>
+          {tags.map(({ s }) => {
+            const on = litSector === s.key, l = lines[s.key];
+            return l ? <polyline key={s.key} points={l.points} fill="none" stroke="var(--hud)" strokeWidth={on ? 1.4 : 1} strokeDasharray={on ? '4 4' : undefined}
+              className={on ? 'dash' : undefined} opacity={on ? 1 : litSector !== null ? 0.18 : 0.5} /> : null;
+          })}
+        </svg>
+        {/* le disque du radar cache la fin des traits */}
+        <div aria-hidden className="pointer-events-none absolute rounded-full bg-panel" style={{ left: cx0 - rp, top: cy0 - rp, width: 2 * rp, height: 2 * rp }} />
         {/* balayage */}
         <div aria-hidden className="radar-sweep pointer-events-none absolute rounded-full"
           style={{ left: cx0 - rp, top: cy0 - rp, width: 2 * rp, height: 2 * rp, animationDuration: `${TURN}s` }} />
@@ -226,7 +238,7 @@ export function EntourageScan({ contacts, groups, highlight, pick, onPick }: {
             <circle key={k} r={R * k} fill="none" stroke={k === 0.5 ? 'var(--hud)' : 'var(--line)'} strokeOpacity={k === 0.5 ? 0.55 : 1} strokeWidth={k === 0.5 ? 0.6 : 0.4} strokeDasharray={k === 0.5 ? '2 2' : undefined} />
           ))}
           <text x={2} y={-SEUIL - 2} fontSize="4.2" fill="var(--hud)" fillOpacity="0.8" className="font-mono uppercase tracking-widest">seuil</text>
-          <text x={2} y={-R + 5} fontSize="4.2" fill="var(--bad)" fillOpacity="0.8" className="font-mono uppercase tracking-widest">×2</text>
+          <text x={2} y={-R + 5} fontSize="4.2" fill="var(--bad)" fillOpacity="0.8" className="font-mono uppercase tracking-widest">2× seuil</text>
           {sectors.map((s) => {
             const a0 = ((s.start - 90) * Math.PI) / 180, a1 = ((s.end - 90) * Math.PI) / 180;
             const lit = litSector === s.key;
@@ -258,17 +270,14 @@ export function EntourageScan({ contacts, groups, highlight, pick, onPick }: {
           })}
         </svg>
 
-        {/* traits étiquette → secteur */}
+        {/* points d'entrée des traits, sur le bord du radar */}
         <svg className="pointer-events-none absolute inset-0 h-full w-full overflow-visible" aria-hidden>
-          {tags.map(({ s, mid }) => {
-            const on = litSector === s.key;
-            const a = ((mid - 90) * Math.PI) / 180;
-            const pt = { x: cx0 + rp * Math.cos(a), y: cy0 + rp * Math.sin(a) };
-            return lines[s.key] ? (
-              <g key={s.key} style={{ color: 'var(--hud)' }} opacity={on ? 1 : litSector !== null ? 0.25 : 0.6}>
-                <polyline points={lines[s.key]} fill="none" stroke="currentColor" strokeWidth={on ? 1.4 : 1} strokeDasharray={on ? '4 4' : undefined} className={on ? 'dash' : undefined} />
-                <circle cx={pt.x} cy={pt.y} r={on ? 9 : 6} fill={STATUS[toneOf(s.members)]} className="ping" opacity={0.5} />
-                <circle cx={pt.x} cy={pt.y} r={on ? 4 : 3} fill="currentColor" style={{ filter: 'drop-shadow(0 0 4px var(--hud))' }} />
+          {tags.map(({ s }) => {
+            const on = litSector === s.key, l = lines[s.key];
+            return l ? (
+              <g key={s.key} opacity={on ? 1 : litSector !== null ? 0.18 : 0.6}>
+                <circle cx={l.dot[0]} cy={l.dot[1]} r={on ? 7 : 5} fill={STATUS[toneOf(s.members)]} className="ping" opacity={0.45} />
+                <circle cx={l.dot[0]} cy={l.dot[1]} r={on ? 3.5 : 2.5} fill="var(--hud)" style={{ filter: 'drop-shadow(0 0 4px var(--hud))' }} />
               </g>
             ) : null;
           })}
@@ -298,9 +307,10 @@ export function EntourageScan({ contacts, groups, highlight, pick, onPick }: {
         })}
 
         {hoverBlip && !open && (
-          <div className="pointer-events-none absolute z-20 -translate-x-1/2 -translate-y-[calc(100%+12px)] whitespace-nowrap rounded-md border border-hud/40 bg-overlay/95 px-2.5 py-1 text-xs backdrop-blur"
+          <div className="pointer-events-none absolute z-20 flex -translate-x-1/2 -translate-y-[calc(100%+12px)] items-center gap-2.5 whitespace-nowrap rounded-md border border-hud/40 bg-overlay/95 py-1.5 pl-1.5 pr-3 text-xs backdrop-blur"
             style={{ left: cx0 + px(hoverBlip.x), top: cy0 + px(hoverBlip.y) }}>
-            <span className="font-semibold text-text">{fullName(hoverBlip.c)}</span><span className="text-muted"> · {since(hoverBlip.c)}</span>
+            <Avatar c={hoverBlip.c} />
+            <span><span className="block font-semibold text-text">{fullName(hoverBlip.c)}</span><span className="text-muted" style={{ color: LEVEL[hoverBlip.level].color }}>{since(hoverBlip.c)}</span></span>
           </div>
         )}
       </>}
