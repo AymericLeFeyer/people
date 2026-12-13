@@ -2,13 +2,11 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { Toaster } from 'sonner';
+import { VibeToaster } from 'vibe-design';
 import { App } from './App';
 import { ConfirmProvider } from './components/confirm';
-import { initTheme } from './lib/theme';
 import './index.css';
 
-initTheme();
 const qc = new QueryClient({ defaultOptions: { queries: { staleTime: 15_000, retry: (n, e) => n < 1 && (e as { status?: number }).status !== 401 } } });
 
 createRoot(document.getElementById('root')!).render(
@@ -19,7 +17,7 @@ createRoot(document.getElementById('root')!).render(
           <App />
         </ConfirmProvider>
       </BrowserRouter>
-      <Toaster position="bottom-center" richColors closeButton toastOptions={{ className: 'font-sans' }} offset={{ bottom: 80 }} mobileOffset={{ bottom: 84 }} />
+      <VibeToaster />
     </QueryClientProvider>
   </StrictMode>,
 );

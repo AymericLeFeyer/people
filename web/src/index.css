@@ -1,15 +1,42 @@
 @import 'tailwindcss';
+@import 'vibe-design/theme.css';
 @import '@fontsource-variable/bricolage-grotesque';
 @import '@fontsource/atkinson-hyperlegible/400.css';
 @import '@fontsource/atkinson-hyperlegible/700.css';
 
-@custom-variant dark (&:where(.dark, .dark *));
-
 /*
-  « Carnet à l'encre » : papier gris-bleu, encre bleue, texte graphite.
+  Deux thèmes de design, choisis dans Admin › Apparence (data-design sur <html>), chacun en clair et en sombre (data-theme) :
+  - Thème Vibe Design (par défaut) : le design system commun ; les couleurs de People y sont rebranchées sur ses tokens ;
+  - Thème Legacy : « Carnet à l'encre », l'interface d'avant la 2.0 (papier gris-bleu, encre bleue, texte graphite).
   Les couleurs de fête (houx, baie, ocre) ne servent que sur les pages Noël et Anniversaires.
 */
-:root {
+
+/* ── Thème Vibe Design ─────────────────────────────────── */
+:root:not([data-design='legacy']) {
+  --paper: var(--bg);
+  --surface: var(--panel);
+  --sunken: var(--panel-2);
+  --graphite: var(--text);
+  --ink: var(--hud);
+  --ink-soft: var(--hud-soft);
+  --ink-fg: var(--bg);
+  --pencil: var(--faint);
+  --focus: var(--hud);
+  --holly: #3ecf8e;
+  --berry: #f06b74;
+  --ochre: #e9b949;
+  --holly-soft: color-mix(in srgb, var(--holly) 15%, transparent);
+  --berry-soft: color-mix(in srgb, var(--berry) 15%, transparent);
+  --ochre-soft: color-mix(in srgb, var(--ochre) 15%, transparent);
+}
+:root[data-theme='light']:not([data-design='legacy']) {
+  --holly: #16803c;
+  --berry: #c0353e;
+  --ochre: #a86a12;
+}
+
+/* ── Thème Legacy : « Carnet à l'encre » ─────────────────── */
+:root[data-design='legacy'] {
   --paper: #f3f5f8;
   --surface: #ffffff;
   --sunken: #e9edf3;
@@ -27,8 +54,10 @@
   --ochre-soft: #f8edd9;
   --pencil: #9aa4b3;
   --focus: #2b4593;
+  --font-body: 'Atkinson Hyperlegible', ui-sans-serif, system-ui, sans-serif;
+  --font-head: 'Bricolage Grotesque Variable', 'Atkinson Hyperlegible', ui-sans-serif, sans-serif;
 }
-.dark {
+:root[data-design='legacy'][data-theme='dark'] {
   --paper: #12161d;
   --surface: #191e27;
   --sunken: #0e1117;
@@ -49,14 +78,10 @@
 }
 
 @theme inline {
-  --font-sans: 'Atkinson Hyperlegible', ui-sans-serif, system-ui, sans-serif;
-  --font-display: 'Bricolage Grotesque Variable', 'Atkinson Hyperlegible', ui-sans-serif, sans-serif;
   --color-paper: var(--paper);
   --color-surface: var(--surface);
   --color-sunken: var(--sunken);
   --color-graphite: var(--graphite);
-  --color-muted: var(--muted);
-  --color-line: var(--line);
   --color-ink: var(--ink);
   --color-ink-soft: var(--ink-soft);
   --color-ink-fg: var(--ink-fg);
@@ -70,15 +95,14 @@
 }
 
 @layer base {
-  html { color-scheme: light; }
-  html.dark { color-scheme: dark; }
-  body {
+  /* styles de base du thème Legacy (ceux du thème Vibe Design viennent du design system) */
+  :root[data-design='legacy'] body {
     @apply bg-paper text-graphite font-sans antialiased;
     font-size: 15px;
     line-height: 1.5;
   }
-  h1, h2, h3 { @apply font-display; letter-spacing: -0.01em; }
-  :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  :root[data-design='legacy'] :is(h1, h2, h3) { @apply font-display; letter-spacing: -0.01em; }
+  :root[data-design='legacy'] :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
   a { color: inherit; }
 
   /* barre de défilement assortie au thème */

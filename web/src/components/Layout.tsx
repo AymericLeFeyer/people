@@ -1,8 +1,10 @@
-// Mise en page : barre latérale (repliable) sur grand écran, barre du bas sur mobile.
+// Mise en page. Thème Vibe Design : le cadre commun (AppShell). Thème Legacy : barre latérale repliable
+// sur grand écran, barre du bas sur mobile (l'interface de la 1.x).
 import { useEffect, useState, type ReactNode } from 'react';
 import { NavLink, useLocation } from 'react-router';
 import { Home, Users, Gift, CalendarDays, Settings, TreePine, Cake, History, Scale, Menu as MenuIcon, PanelLeftClose, PanelLeftOpen, LogOut, Sun, Moon, Monitor } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
+import { AppShell, useDesign, type NavItem } from 'vibe-design';
 import { cn } from '@/lib/utils';
 import { api } from '@/lib/api';
 import { getTheme, setTheme, type Theme } from '@/lib/theme';
@@ -80,7 +82,35 @@ function SideLink({ to, label, icon: Icon, end, compact, sub }: { to: string; la
   );
 }
 
+const VIBE_NAV: NavItem[] = [
+  { to: '/', label: 'Accueil', icon: Home, end: true },
+  { to: '/contacts', label: 'Contacts', icon: Users },
+  { to: '/cadeaux', label: 'Cadeaux', icon: Gift, children: GIFTS },
+  { to: '/calendrier', label: 'Calendrier', icon: CalendarDays },
+  { to: '/admin', label: 'Admin', icon: Settings, mobile: 'more' },
+];
+
 export function Layout({ children, authRequired }: { children: ReactNode; authRequired: boolean }) {
+  const { design } = useDesign();
+  return design === 'legacy' ? <LegacyLayout authRequired={authRequired}>{children}</LegacyLayout> : <VibeLayout authRequired={authRequired}>{children}</VibeLayout>;
+}
+
+function VibeLayout({ children, authRequired }: { children: ReactNode; authRequired: boolean }) {
+  const logout = useLogout();
+  const { pathname } = useLocation();
+  useEffect(() => { window.scrollTo(0, 0); }, [pathname]);
+  const out = authRequired && (
+    <button type="button" onClick={logout} className="flex items-center gap-2 text-[12px] text-muted transition hover:text-text"><LogOut size={14} />Se déconnecter</button>
+  );
+  return (
+    <AppShell brand={{ name: 'People', tagline: 'carnet de contacts', icon: '/people.svg' }} nav={VIBE_NAV} sidebar={out} more={out}>
+      <PencilFilter />
+      {children}
+    </AppShell>
+  );
+}
+
+function LegacyLayout({ children, authRequired }: { children: ReactNode; authRequired: boolean }) {
   const [compact, setCompact] = useState(() => localStorage.getItem('people-sidebar') === 'compact');
   const [more, setMore] = useState(false);
   const { pathname } = useLocation();
@@ -163,10 +193,11 @@ export function Layout({ children, authRequired }: { children: ReactNode; authRe
 
 /** En-tête de page : titre, phrase d'explication, actions. */
 export function PageHeader({ title, sub, actions, children }: { title: ReactNode; sub?: ReactNode; actions?: ReactNode; children?: ReactNode }) {
+  const vibe = useDesign().design !== 'legacy';
   return (
     <header className="relative mb-5 flex flex-wrap items-end justify-between gap-3">
       <div className="min-w-0">
-        <h1 className="text-[28px] font-bold leading-tight sm:text-[32px]">{title}</h1>
+        <h1 className={vibe ? 'text-2xl font-semibold leading-tight md:text-3xl' : 'text-[28px] font-bold leading-tight sm:text-[32px]'}>{title}</h1>
         {sub && <p className="mt-0.5 text-muted">{sub}</p>}
       </div>
       {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
@@ -177,11 +208,12 @@ export function PageHeader({ title, sub, actions, children }: { title: ReactNode
 
 /** Bloc d'une page : titre de section et contenu, sur une surface discrète. */
 export function Section({ title, aside, children, className, flush }: { title?: ReactNode; aside?: ReactNode; children: ReactNode; className?: string; flush?: boolean }) {
+  const vibe = useDesign().design !== 'legacy';
   return (
-    <section className={cn('rounded-xl border border-line bg-surface', className)}>
+    <section className={cn(vibe ? 'panel' : 'rounded-xl border border-line bg-surface', className)}>
       {(title || aside) && (
         <div className="flex flex-wrap items-center justify-between gap-2 px-4 pb-2 pt-3.5 sm:px-5">
-          {title && <h2 className="text-lg font-semibold">{title}</h2>}
+          {title && <h2 className={vibe ? 'label !text-[11px] !text-text/80' : 'text-lg font-semibold'}>{title}</h2>}
           {aside}
         </div>
       )}

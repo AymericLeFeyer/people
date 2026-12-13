@@ -8,6 +8,8 @@ import { api } from '@/lib/api';
 import { useAction, useMeta, useRefresh } from '@/lib/queries';
 import { BACKUP_ORIGIN, plural } from '@/lib/format';
 import { PageHeader, Section, Empty } from '@/components/Layout';
+import { useDesign, useTheme } from 'vibe-design';
+import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Field, Input } from '@/components/ui/field';
 import { Badge } from '@/components/ui/badge';
@@ -206,12 +208,50 @@ function Backups() {
   );
 }
 
+/** Choix à boutons collés, aux couleurs du thème de design en cours. */
+function Choice<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: { value: T; label: string }[]; onChange: (v: T) => void }) {
+  return (
+    <div className="flex flex-wrap rounded-md bg-sunken p-0.5" role="radiogroup" aria-label={label}>
+      {options.map((o) => (
+        <button key={o.value} type="button" role="radio" aria-checked={value === o.value} onClick={() => onChange(o.value)}
+          className={cn('flex-1 whitespace-nowrap rounded px-3 py-1.5 text-sm text-muted transition', value === o.value && 'bg-surface font-bold text-ink shadow-sm')}>
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** Apparence, propre à cet appareil : thème de design (Vibe Design ou Legacy) et mode clair / sombre. */
+function Appearance() {
+  const { design, setDesign } = useDesign();
+  const { pref, setPref } = useTheme();
+  return (
+    <Section title="Apparence">
+      <div className="grid gap-4">
+        <div className="grid gap-1.5">
+          <span className="text-sm font-bold">Thème de design</span>
+          <Choice label="Thème de design" value={design === 'legacy' ? 'legacy' : 'vibe'} onChange={setDesign}
+            options={[{ value: 'vibe', label: 'Thème Vibe Design' }, { value: 'legacy', label: 'Thème Legacy' }]} />
+          <span className="text-xs text-muted">Vibe Design est le style commun des apps ; Legacy garde l’interface d’avant la version 2.</span>
+        </div>
+        <div className="grid gap-1.5">
+          <span className="text-sm font-bold">Clair ou sombre</span>
+          <Choice label="Clair ou sombre" value={pref} onChange={setPref}
+            options={[{ value: 'system', label: 'Système' }, { value: 'light', label: 'Clair' }, { value: 'dark', label: 'Sombre' }]} />
+        </div>
+        <span className="text-xs text-muted">Ces choix ne valent que pour cet appareil.</span>
+      </div>
+    </Section>
+  );
+}
+
 export function Admin() {
   return (
     <>
-      <PageHeader title="Admin" sub="Groupes, synchronisation Google, sauvegardes." />
+      <PageHeader title="Admin" sub="Apparence, groupes, synchronisation Google, sauvegardes." />
       <div className="grid gap-5 lg:grid-cols-2 lg:items-start">
-        <div className="grid gap-5"><Groups /><Data /></div>
+        <div className="grid gap-5"><Appearance /><Groups /><Data /></div>
         <div className="grid gap-5"><Google /><Backups /></div>
       </div>
     </>

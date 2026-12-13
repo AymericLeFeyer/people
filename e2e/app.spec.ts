@@ -72,10 +72,24 @@ test('créer un Noël avec un invité, puis lui ajouter un cadeau', async ({ pag
   await expect(page.getByText('Plaid en laine')).toBeVisible();
 });
 
-test('le thème sombre se choisit et reste après rechargement', async ({ page }) => {
+test('le thème sombre se choisit dans Admin et reste après rechargement', async ({ page }) => {
   await login(page);
-  await page.getByRole('radio', { name: 'Sombre' }).click();
-  await expect(page.locator('html')).toHaveClass(/dark/);
+  await page.goto('/admin');
+  await page.getByRole('radiogroup', { name: 'Clair ou sombre' }).getByRole('radio', { name: 'Sombre' }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   await page.reload();
-  await expect(page.locator('html')).toHaveClass(/dark/);
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+});
+
+test('le thème Vibe Design est proposé par défaut, le thème Legacy se choisit et reste', async ({ page }) => {
+  await login(page);
+  await expect(page.locator('html')).toHaveAttribute('data-design', 'vibe');
+  await page.goto('/admin');
+  await page.getByRole('radio', { name: 'Thème Legacy' }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-design', 'legacy');
+  await expect(page.getByRole('button', { name: /Replier/ })).toBeVisible();
+  await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('data-design', 'legacy');
+  await page.getByRole('radio', { name: 'Thème Vibe Design' }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-design', 'vibe');
 });
