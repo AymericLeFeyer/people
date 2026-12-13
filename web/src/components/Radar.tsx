@@ -1,6 +1,6 @@
 // Scan de l'entourage (thème Vibe Design), sur le modèle du scan corporel de Health : toi au centre, chaque contact
 // suivi est un point. Distance au centre = temps depuis la dernière nouvelle rapporté à son seuil (anneau pointillé
-// = seuil, bord « 2× seuil » = deux fois le seuil ou plus), un secteur par groupe, un balayage qui allume les points à son passage.
+// = seuil, bord = deux fois le seuil ou plus), un secteur par groupe, un balayage qui allume les points à son passage.
 // Étiquettes HUD reliées aux secteurs des groupes ; clic sur une étiquette ou un point : la fenêtre « // … ».
 import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { Link } from 'react-router';
@@ -196,16 +196,24 @@ export function EntourageScan({ contacts, groups, highlight, pick, onPick }: {
     for (const { s, slot } of tags) {
       const t = tagRefs.current[s.key];
       if (!t) continue;
-      let x0: number, y0: number, ex: number, ey: number;
-      if (slot.side === 'top' || slot.side === 'bottom') {
-        x0 = ex = t.offsetLeft + t.offsetWidth / 2; y0 = slot.side === 'top' ? t.offsetTop + t.offsetHeight : t.offsetTop;
-        ey = y0 + (slot.side === 'top' ? 14 : -14);
-      } else {
-        x0 = slot.side === 'left' ? t.offsetLeft + t.offsetWidth : t.offsetLeft; y0 = ey = t.offsetTop + t.offsetHeight / 2;
-        ex = x0 + (slot.side === 'left' ? 18 : -18);
-      }
       const a = (((s.start + s.end) / 2 - 90) * Math.PI) / 180;
       const dot: [number, number] = [cx0 + rp * Math.cos(a), cy0 + rp * Math.sin(a)];
+      const L = t.offsetLeft, T = t.offsetTop, W = t.offsetWidth, H = t.offsetHeight;
+      let x0: number, y0: number, ex: number, ey: number;
+      // par le côté de l'étiquette, sauf si le trait devrait revenir en arrière ou plonger trop raide :
+      // il part alors du bord haut ou bas de l'étiquette, celui qui fait face au point
+      const sideways = slot.side === 'left' || slot.side === 'right';
+      const sx = slot.side === 'left' ? L + W + 18 : L - 18;
+      const steep = sideways && ((slot.side === 'left' ? dot[0] < sx + 8 : dot[0] > sx - 8) || Math.abs(dot[1] - (T + H / 2)) > 1.6 * Math.abs(dot[0] - sx));
+      if (!sideways || steep) {
+        const down = dot[1] > T + H / 2;
+        x0 = ex = Math.max(L + 14, Math.min(L + W - 14, dot[0]));
+        y0 = down ? T + H : T;
+        ey = y0 + (down ? 14 : -14);
+      } else {
+        x0 = slot.side === 'left' ? L + W : L; y0 = ey = T + H / 2;
+        ex = sx;
+      }
       out[s.key] = { points: `${x0},${y0} ${ex},${ey} ${dot[0]},${dot[1]}`, dot };
     }
     setLines(out);
@@ -250,7 +258,6 @@ export function EntourageScan({ contacts, groups, highlight, pick, onPick }: {
             <circle key={k} r={R * k} fill="none" stroke={k === 0.5 ? 'var(--hud)' : 'var(--line)'} strokeOpacity={k === 0.5 ? 0.55 : 1} strokeWidth={k === 0.5 ? 0.6 : 0.4} strokeDasharray={k === 0.5 ? '2 2' : undefined} />
           ))}
           <text x={2} y={-SEUIL - 2} fontSize="4.2" fill="var(--hud)" fillOpacity="0.8" className="font-mono uppercase tracking-widest">seuil</text>
-          <text x={2} y={-R + 5} fontSize="4.2" fill="var(--bad)" fillOpacity="0.8" className="font-mono uppercase tracking-widest">2× seuil</text>
           {sectors.map((s) => {
             const a0 = ((s.start - 90) * Math.PI) / 180, a1 = ((s.end - 90) * Math.PI) / 180;
             const lit = litSector === s.key;
