@@ -117,6 +117,22 @@
   }
 }
 
+/* scan de l'entourage (thème Vibe Design) */
+.radar-sweep {
+  background: conic-gradient(from 0deg, transparent 0deg 290deg, color-mix(in srgb, var(--hud) 8%, transparent) 320deg, color-mix(in srgb, var(--hud) 35%, transparent) 360deg);
+  animation: radar-turn linear infinite;
+}
+.radar-sweep::after {
+  content: ''; position: absolute; left: 50%; top: 0; height: 50%; width: 1px; transform: translateX(-50%);
+  background: linear-gradient(to top, transparent, var(--hud)); box-shadow: 0 0 8px var(--hud);
+}
+.radar-echo { opacity: 0; transform-box: fill-box; transform-origin: center; animation: radar-echo ease-out infinite; }
+.radar-core { animation: radar-core 2.4s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+@keyframes radar-turn { to { transform: rotate(360deg); } }
+@keyframes radar-echo { 0% { opacity: 0.55; transform: scale(0.6); } 25% { opacity: 0; transform: scale(1.8); } 100% { opacity: 0; } }
+@keyframes radar-core { 50% { transform: scale(1.35); opacity: 0.7; } }
+@media (prefers-reduced-motion: reduce) { .radar-sweep, .radar-echo, .radar-core { animation: none !important; } }
+
 /* trait de crayon : léger grain sur les dessins de fond */
 .pencil { filter: url(#pencil-grain); }
 

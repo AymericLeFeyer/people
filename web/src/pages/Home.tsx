@@ -1,4 +1,4 @@
-// Accueil : qui revoir, les anniversaires qui arrivent, et Noël quand il approche.
+// Accueil : qui revoir, les anniversaires qui arrivent, et Noël quand il approche (thème Legacy ; Vibe Design : Control).
 import { Link } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import { Handshake, MessageCircle, UserPlus, Cake, TreePine, ChevronRight } from 'lucide-react';
@@ -12,8 +12,10 @@ import { Badge } from '@/components/ui/badge';
 import { useDialogs } from '@/components/dialogs';
 import { BirthdayState } from './Birthdays';
 import type { ContactView, GiftEntry, ChristmasSummary } from '@shared/types.ts';
+import { useDesign } from 'vibe-design';
+import { Control } from './Control';
 
-interface Dashboard {
+export interface Dashboard {
   today: string;
   stats: { contacts: number; tracked: number; overdue: number; birthdays30: number; seen30: number };
   birthdays: GiftEntry[];
@@ -54,6 +56,10 @@ function OverdueRow({ c }: { c: ContactView }) {
 }
 
 export function Home() {
+  return useDesign().design === 'legacy' ? <LegacyHome /> : <Control />;
+}
+
+function LegacyHome() {
   const { openVisit } = useDialogs();
   const noel = new URLSearchParams(location.search).get('noel') === '1';
   const { data: d, isPending } = useQuery({ queryKey: ['dashboard', noel], queryFn: () => api<Dashboard>(`/api/dashboard${noel ? '?noel=1' : ''}`) });

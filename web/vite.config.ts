@@ -10,7 +10,7 @@ const api = `http://127.0.0.1:${process.env.API_PORT || 3000}`;
 
 export default defineConfig({
   root: here,
-  plugins: [react(), tailwindcss(), vibeDesign({ app: 'people' })],
+  plugins: [react(), tailwindcss(), vibeDesign({ app: 'people', defaultDesign: 'legacy' })],
   resolve: { alias: { '@': path.join(here, 'src'), '@shared': path.join(here, '..', 'shared') } },
   build: { outDir: path.join(here, '..', 'dist'), emptyOutDir: true, chunkSizeWarningLimit: 800 },
   server: { proxy: { '/api': api, '/auth': api, '/photos': api } },

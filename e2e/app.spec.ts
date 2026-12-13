@@ -81,15 +81,18 @@ test('le thème sombre se choisit dans Admin et reste après rechargement', asyn
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
 });
 
-test('le thème Vibe Design est proposé par défaut, le thème Legacy se choisit et reste', async ({ page }) => {
+test('le thème Legacy est le thème par défaut, Vibe Design se choisit, montre le scan et reste', async ({ page }) => {
   await login(page);
+  await expect(page.locator('html')).toHaveAttribute('data-design', 'legacy');
+  await expect(page.getByRole('button', { name: /Replier/ })).toBeVisible();
+  await page.goto('/admin');
+  await page.getByRole('radio', { name: 'Thème Vibe Design' }).click();
   await expect(page.locator('html')).toHaveAttribute('data-design', 'vibe');
+  await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('data-design', 'vibe');
+  await page.goto('/');
+  await expect(page.getByRole('img', { name: /Radar de ton entourage/ })).toBeVisible();
   await page.goto('/admin');
   await page.getByRole('radio', { name: 'Thème Legacy' }).click();
   await expect(page.locator('html')).toHaveAttribute('data-design', 'legacy');
-  await expect(page.getByRole('button', { name: /Replier/ })).toBeVisible();
-  await page.reload();
-  await expect(page.locator('html')).toHaveAttribute('data-design', 'legacy');
-  await page.getByRole('radio', { name: 'Thème Vibe Design' }).click();
-  await expect(page.locator('html')).toHaveAttribute('data-design', 'vibe');
 });
