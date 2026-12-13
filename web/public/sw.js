@@ -1,6 +1,6 @@
 // Service worker minimal : rend l'appli installable et garde l'interface pour un démarrage hors ligne.
 // Les données (/api, /photos) ne sont jamais servies depuis le cache : elles doivent toujours être à jour.
-const CACHE = 'people-shell-v3';
+const CACHE = 'people-shell-v4';
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['/', '/people.svg', '/manifest.webmanifest'])).then(() => self.skipWaiting()));
