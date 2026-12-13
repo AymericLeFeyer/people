@@ -1,30 +1,27 @@
-// Accueil du thème Vibe Design : centre de contrôle. Le scan de l'entourage au centre, les signaux à suivre à côté
-// (à revoir, anniversaires, Noël). Le thème Legacy garde son accueil (Home).
-import { useState } from 'react';
+// Accueil du thème Vibe Design : centre de contrôle, sur le modèle de Health. À gauche le scan de l'entourage ;
+// à droite « En bref » (une pastille par sujet) et les indices. Le thème Legacy garde son accueil (Home).
+import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
-import { Cake, ChevronRight, Handshake, MessageCircle, Radar as RadarIcon, TreePine, UserPlus } from 'lucide-react';
-import { PageHeader, Stat } from 'vibe-design';
+import { Activity, Cake, Handshake, MessageCircle, TreePine, UserPlus } from 'lucide-react';
+import { BriefTag, Gauge, HudPop, HudStat, PageHeader, Panel, longDate, useDismiss, useMedia, cx, type HudTone } from 'vibe-design';
 import { api } from '@/lib/api';
 import { useContacts, useMeta } from '@/lib/queries';
-import { eur, fmtDate, fmtDM, fullName, inDays, plural } from '@/lib/format';
+import { eur, fmtDM, fullName, inDays, plural } from '@/lib/format';
 import { Avatar, Loading } from '@/components/common';
 import { useDialogs } from '@/components/dialogs';
 import { BirthdayState } from './Birthdays';
-import { Radar, LEVEL, levelOf } from '@/components/Radar';
+import { EntourageScan, LEVEL, levelOf, type Highlight } from '@/components/Radar';
 import type { Dashboard } from './Home';
+import type { GiftEntry } from '@shared/types.ts';
 
-function Panel({ title, aside, children, className }: { title: string; aside?: React.ReactNode; children: React.ReactNode; className?: string }) {
-  return (
-    <section className={`panel p-4 ${className ?? ''}`}>
-      <div className="mb-3 flex items-center gap-2">
-        <h2 className="label !text-[10.5px] !text-text/80">// {title}</h2>
-        <div className="ml-auto text-[11px]">{aside}</div>
-      </div>
-      {children}
-    </section>
-  );
-}
+/** Cadeau d'anniversaire déjà en route (commandé, reçu, emballé ou offert). */
+const prepared = (e: GiftEntry) => e.current.some((g) => g.status !== 'idea');
+const pct = (n: number, of: number) => (of ? Math.round((n / of) * 100) : null);
+const names = (list: { first_name: string }[], n = 2) =>
+  list.length <= n ? list.map((c) => c.first_name).join(' et ') : `${list.slice(0, n).map((c) => c.first_name).join(', ')} et ${list.length - n} autre${list.length - n > 1 ? 's' : ''}`;
+
+type BriefKey = 'overdue' | 'birthdays' | 'christmas' | 'rhythm';
 
 export function Control() {
   const { openVisit } = useDialogs();
@@ -32,89 +29,156 @@ export function Control() {
   const { data: d } = useQuery({ queryKey: ['dashboard', noel], queryFn: () => api<Dashboard>(`/api/dashboard${noel ? '?noel=1' : ''}`) });
   const { data: contacts } = useContacts();
   const { data: meta } = useMeta();
-  const [focus, setFocus] = useState<number | null>(null);
-  const hour = new Date().getHours();
-  const look = (id: number) => { setFocus(id); document.getElementById('scan')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); };
+  const gauge = useMedia('(min-width: 640px)') ? 104 : 92;
+  // « En bref » : survol → aperçu sur le scan ; clic → la pastille s'ouvre en fenêtre (et le scan garde le sujet en avant)
+  const [preview, setPreview] = useState<Highlight>(null);
+  const [open, setOpen] = useState<BriefKey | null>(null);
+  const brief = useDismiss<HTMLDivElement>(open !== null, () => setOpen(null));
+  const [pick, setPick] = useState<{ id: number; n: number } | null>(null);
+  const look = (id: number) => { setOpen(null); setPick({ id, n: Date.now() }); document.getElementById('scan')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
+  const zone = (k: BriefKey): Highlight => (k === 'overdue' ? 'bad' : k === 'birthdays' ? 'birthday' : null);
+  const highlight = preview ?? (open ? zone(open) : null);
+
+  const items = useMemo(() => {
+    if (!d) return [];
+    const s = d.stats;
+    const bdays = d.birthdays.filter((e) => e.contact.gift_birthday);
+    const toFind = bdays.filter((e) => !prepared(e));
+    const next = d.birthdays[0];
+    const x = d.christmas;
+    const rhythm = pct(s.seen30, s.tracked);
+    const list: { key: BriefKey; label: string; icon: typeof Cake; color: string; tone: HudTone; word?: string; text: string }[] = [
+      { key: 'overdue', label: 'À revoir', icon: Handshake, color: 'var(--hud)',
+        tone: !s.tracked ? 'none' : s.overdue === 0 ? 'good' : s.overdue <= 2 ? 'warn' : 'bad', word: s.overdue ? `${s.overdue} en retard` : 'À jour',
+        text: s.overdue ? `${names(d.overdue)} ${s.overdue > 1 ? 'attendent' : 'attend'} de tes nouvelles.` : 'Tout le monde a eu de tes nouvelles à temps.' },
+      { key: 'birthdays', label: 'Anniversaires', icon: Cake, color: 'var(--ochre)',
+        tone: !d.birthdays.length ? 'none' : toFind.some((e) => e.contact.next_birthday!.days <= 7) ? 'bad' : toFind.length ? 'warn' : 'good',
+        word: !d.birthdays.length ? 'Aucun' : toFind.length ? `${toFind.length} à trouver` : 'Prêts',
+        text: next ? `${fullName(next.contact)} ${inDays(next.contact.next_birthday!.days).toLowerCase()}${next.contact.next_birthday!.turning ? ` (${next.contact.next_birthday!.turning} ans)` : ''}${next.contact.gift_birthday && !prepared(next) ? ', cadeau à trouver' : ''}.` : 'Aucun anniversaire dans les 30 prochains jours.' },
+      ...(x ? [{ key: 'christmas' as const, label: 'Noël', icon: TreePine, color: 'var(--holly)',
+        tone: (x.summary.without_idea && x.days_left <= 14 ? 'bad' : x.summary.total - x.summary.done - x.summary.wrapped > 0 ? 'warn' : 'good') as HudTone,
+        word: x.days_left >= 0 ? `J-${x.days_left}` : 'Passé',
+        text: `${plural(x.summary.total, 'cadeau')} prévus${x.summary.without_idea ? `, dont ${x.summary.without_idea} sans idée` : ''} ; reste ${eur(x.summary.remaining)} à dépenser.` }] : []),
+      { key: 'rhythm', label: 'Rythme', icon: Activity, color: 'var(--good)',
+        tone: rhythm === null ? 'none' : rhythm >= 60 ? 'good' : rhythm >= 30 ? 'ok' : 'warn',
+        text: `${plural(s.seen30, 'personne vue', 'personnes vues')} ou ${s.seen30 > 1 ? 'contactées' : 'contactée'} ces 30 derniers jours${rhythm !== null ? `, ${rhythm} % de ton entourage suivi` : ''}.` },
+    ];
+    return list;
+  }, [d]);
+
+  const body = (k: BriefKey) => {
+    if (!d) return null;
+    if (k === 'overdue') return d.overdue.length ? (
+      <ul className="space-y-0.5">
+        {d.overdue.slice(0, 8).map((c) => {
+          const late = c.days_since === null ? null : c.days_since - (c.threshold ?? 0);
+          return (
+            <li key={c.id}><button type="button" onClick={() => look(c.id)} className="flex w-full items-center gap-2.5 rounded px-1.5 py-1 text-left text-[12.5px] hover:bg-panel-2">
+              <Avatar c={c} size="sm" /><span className="min-w-0 flex-1 truncate text-text">{fullName(c)}</span>
+              <span className="num text-[11.5px]" style={{ color: LEVEL[levelOf(c)].color }}>{late === null ? 'jamais vu' : `+${late} j`}</span>
+            </button></li>
+          );
+        })}
+      </ul>
+    ) : <p className="text-sm text-muted">Personne n'attend de nouvelles de ta part.</p>;
+    if (k === 'birthdays') return d.birthdays.length ? (
+      <ul className="space-y-1">
+        {d.birthdays.map((e) => (
+          <li key={e.contact.id} className="flex items-center gap-2.5 text-[12.5px]">
+            <Avatar c={e.contact} size="sm" />
+            <span className="min-w-0 flex-1"><span className="block truncate text-text">{fullName(e.contact)}</span>
+              <span className="text-[11px] text-muted">{fmtDM(e.contact.birth_month!, e.contact.birth_day!)}{e.contact.next_birthday?.turning ? ` · ${e.contact.next_birthday.turning} ans` : ''}</span></span>
+            <span className="flex flex-col items-end gap-1"><span className="num text-[11.5px]">{inDays(e.contact.next_birthday!.days)}</span><BirthdayState e={e} /></span>
+          </li>
+        ))}
+      </ul>
+    ) : <p className="text-sm text-muted">Aucun anniversaire dans les 30 prochains jours.</p>;
+    if (k === 'christmas' && d.christmas) {
+      const s = d.christmas.summary;
+      return <>
+        <div className="mb-3 grid grid-cols-3 gap-2">
+          <HudStat label="Cadeaux" value={s.total} color="var(--holly)" />
+          <HudStat label="Sans idée" value={s.without_idea} />
+          <HudStat label="Noëls" value={s.noels} />
+        </div>
+        <div className="grid grid-cols-2 gap-2">
+          <HudStat label="Dépensé" value={eur(s.spent)} />
+          <HudStat label="Reste" value={eur(s.remaining)} />
+        </div>
+        <Link to="/cadeaux/noel" className="label mt-3 inline-block hover:text-hud" style={{ color: 'var(--holly)' }}>détails →</Link>
+      </>;
+    }
+    return <>
+      <div className="mb-3 grid grid-cols-3 gap-2">
+        <HudStat label="Vus · 30 j" value={d.stats.seen30} color="var(--good)" />
+        <HudStat label="Suivis" value={d.stats.tracked} />
+        <HudStat label="Contacts" value={d.stats.contacts} />
+      </div>
+      <p className="text-[12.5px] text-muted">Une visite ou des nouvelles comptent toutes les deux. Note-les avec « Visite » ou « Nouvelles ».</p>
+    </>;
+  };
+
+  const s = d?.stats;
+  // la première pastille prend toute la largeur, et la dernière aussi quand elle resterait seule sur sa ligne
+  const wide = (n: number) => n === 0 || (n === items.length - 1 && n % 2 === 1);
+  const x = d?.christmas?.summary;
+  const bdays = d?.birthdays.filter((e) => e.contact.gift_birthday) ?? [];
 
   return (
-    <div className="space-y-5">
-      <PageHeader kicker="Centre de contrôle" title={hour < 18 ? 'Bonjour' : 'Bonsoir'}
+    <div className="space-y-5 lg:space-y-4">
+      <PageHeader kicker="Centre de contrôle" title={d ? <h1 className="truncate text-2xl font-semibold capitalize-first text-text md:text-3xl">{longDate(d.today)}</h1> : 'Centre de contrôle'}
         right={<div className="ml-auto flex flex-wrap gap-2">
           <button type="button" className="btn btn-primary" onClick={() => openVisit()}><Handshake size={14} />Visite</button>
           <button type="button" className="btn" onClick={() => openVisit({ kind: 'news' })}><MessageCircle size={14} />Nouvelles</button>
           <Link to="/contacts/new" className="btn"><UserPlus size={14} />Contact</Link>
         </div>} />
-      {d && <p className="-mt-3 text-[12.5px] text-muted">{fmtDate(d.today)}</p>}
 
-      {!d || !contacts || !meta ? <Loading /> : (
-        <>
-          <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-            <Stat label="Suivis" value={d.stats.tracked} sub={`sur ${plural(d.stats.contacts, 'contact')}`} color="var(--hud)" />
-            <Stat label="À revoir" value={d.stats.overdue} sub={d.stats.overdue ? 'au-delà du seuil' : 'tout le monde est à jour'} color={LEVEL.bad.color} />
-            <Stat label="Vus · 30 j" value={d.stats.seen30} sub="visites ou nouvelles" color={LEVEL.good.color} />
-            <Stat label="Anniv. · 30 j" value={d.stats.birthdays30} sub={d.birthdays[0] ? `prochain : ${d.birthdays[0].contact.first_name}` : 'aucun'} color="var(--ochre)" />
+      {!d || !contacts || !meta || !s ? <Loading /> : (
+        <div className="grid gap-5 lg:grid-cols-[1.45fr_1fr] lg:gap-4 [&>*]:min-w-0">
+          {/* Gauche : le scan de l'entourage, à la hauteur de la colonne de droite */}
+          <div id="scan" className="scroll-mt-20">
+            <Panel className="h-full overflow-hidden !p-0">
+              <EntourageScan contacts={contacts} groups={meta.groups} highlight={highlight} pick={pick} onPick={() => setPick(null)} />
+            </Panel>
           </div>
 
-          {d.christmas && (
-            <Link to="/cadeaux/noel" className="panel group flex flex-wrap items-center gap-x-6 gap-y-1 px-4 py-3">
-              <span className="flex items-center gap-2 font-display text-lg font-semibold text-holly"><TreePine size={20} />
-                Noël {d.christmas.days_left >= 0 ? <>dans <span className="num">{d.christmas.days_left}</span> j</> : 'est passé'}</span>
-              <span className="text-[13px] text-text">{plural(d.christmas.summary.to_do, 'cadeau')} à faire{d.christmas.summary.without_idea ? `, dont ${d.christmas.summary.without_idea} sans idée` : ''}</span>
-              {d.christmas.summary.cost_for_me > 0 && <span className="text-[12px] text-muted">dépensé {eur(d.christmas.summary.spent)} · reste {eur(d.christmas.summary.remaining)}</span>}
-              <ChevronRight size={18} className="ml-auto text-muted transition group-hover:translate-x-0.5 group-hover:text-hud" />
-            </Link>
-          )}
-
-          <div className="grid gap-5 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
-            <Panel title="Scan de l'entourage" aside={<span className="flex items-center gap-1.5 text-hud"><RadarIcon size={13} className="pulse" />balayage actif</span>}>
-              <div id="scan" className="relative">
-                <Radar contacts={contacts} groups={meta.groups} focus={focus} onFocus={setFocus} />
+          {/* Droite : « En bref », puis les indices */}
+          <div className="flex flex-col gap-5 lg:gap-4">
+            <Panel title="En bref" accent="var(--hud)" className="flex-1">
+              <div ref={brief} className="grid gap-2.5 sm:grid-cols-2">
+                {items.map((it, n) => open === it.key ? (
+                  <HudPop key={it.key} title={it.label} color={it.color} tone={it.tone} word={it.word} icon={it.icon} onClose={() => setOpen(null)}
+                    className={cx('w-full max-w-none', wide(n) && 'sm:col-span-2')}>
+                    {body(it.key)}
+                  </HudPop>
+                ) : (
+                  <BriefTag key={it.key} icon={it.icon} label={it.label} tone={it.tone} word={it.word} text={it.text} color={it.color} wide={wide(n)}
+                    on={highlight !== null && zone(it.key) === highlight}
+                    onClick={() => setOpen(it.key)} onMouseEnter={() => setPreview(zone(it.key))} onMouseLeave={() => setPreview(null)} />
+                ))}
               </div>
-              <p className="mt-2 text-center text-[11px] text-faint">Plus un point est loin du centre, plus ça fait longtemps. Touche un point pour voir la fiche.</p>
             </Panel>
 
-            <div className="grid content-start gap-5">
-              <Panel title="Signaux · à revoir" aside={d.overdue_total > 6 && <Link to="/contacts?statut=retard" className="text-hud">Voir les {d.overdue_total}</Link>}>
-                {d.overdue.length ? (
-                  <ul className="grid gap-1">
-                    {d.overdue.slice(0, 6).map((c) => {
-                      const late = c.days_since === null ? null : c.days_since - (c.threshold ?? 0);
-                      return (
-                        <li key={c.id}>
-                          <button type="button" onClick={() => look(c.id)} className="flex w-full items-center gap-3 rounded-md px-2 py-1.5 text-left transition hover:bg-panel-2">
-                            <Avatar c={c} size="sm" />
-                            <span className="min-w-0 flex-1 truncate text-[13px] text-text">{fullName(c)}</span>
-                            <span className="num text-[12px]" style={{ color: LEVEL[levelOf(c)].color }}>{late === null ? 'jamais vu' : `+${late} j`}</span>
-                          </button>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                ) : <p className="text-[13px] text-muted">Personne n'attend de nouvelles de ta part.</p>}
-              </Panel>
-
-              <Panel title="Anniversaires · 30 j" aside={<Link to="/cadeaux/anniversaires" className="text-hud">Cadeaux</Link>}>
-                {d.birthdays.length ? (
-                  <ul className="grid gap-1">
-                    {d.birthdays.slice(0, 6).map((e) => (
-                      <li key={e.contact.id} className="flex items-center gap-3 px-2 py-1.5">
-                        <Avatar c={e.contact} size="sm" />
-                        <div className="min-w-0 flex-1">
-                          <Link to={`/contacts/${e.contact.id}`} className="block truncate text-[13px] text-text hover:text-hud">{fullName(e.contact)}</Link>
-                          <span className="flex items-center gap-1 truncate whitespace-nowrap text-[11px] text-muted"><Cake size={11} className="shrink-0" />{fmtDM(e.contact.birth_month!, e.contact.birth_day!)}{e.contact.next_birthday?.turning ? ` · ${e.contact.next_birthday.turning} ans` : ''}</span>
-                        </div>
-                        <div className="flex shrink-0 flex-col items-end gap-1">
-                          <span className="num text-[12px]" style={{ color: e.contact.next_birthday!.days <= 7 ? 'var(--bad)' : 'var(--muted)' }}>{inDays(e.contact.next_birthday!.days)}</span>
-                          <BirthdayState e={e} />
-                        </div>
-                      </li>
-                    ))}
-                  </ul>
-                ) : <p className="text-[13px] text-muted">Aucun anniversaire dans les 30 prochains jours.</p>}
-              </Panel>
-            </div>
+            <Panel title="Indices" accent="var(--hud)">
+              <div className="grid grid-cols-3 gap-x-2 gap-y-3">
+                <Gauge label="Lien" value={pct(s.tracked - s.overdue, s.tracked)} color="var(--hud)" size={gauge}
+                  sub={<span className="num">{s.tracked - s.overdue}/{s.tracked} à jour</span>} />
+                <Gauge label="Rythme" value={pct(s.seen30, s.tracked)} color="var(--good)" size={gauge}
+                  sub={<span className="num">{s.seen30} vus · 30 j</span>} />
+                <Gauge label="Anniv." value={pct(bdays.filter(prepared).length, bdays.length)} color="var(--ochre)" size={gauge}
+                  sub={<span className="num">{bdays.length ? `${bdays.filter(prepared).length}/${bdays.length} prêts` : 'aucun à fêter'}</span>} />
+                {x && <>
+                  <Gauge label="Idées" value={pct(x.total - x.none, x.total)} color="var(--holly)" size={gauge}
+                    sub={<span className="num">{x.total - x.none}/{x.total}<span className="text-faint"> · Noël</span></span>} />
+                  <Gauge label="Achats" value={pct(x.done + x.wrapped + x.received + x.ordered, x.total)} color="var(--holly)" size={gauge}
+                    sub={<span className="num">{eur(x.spent)}<span className="text-faint"> / {eur(x.cost_for_me)}</span></span>} />
+                  <Gauge label="Prêts" value={pct(x.done + x.wrapped, x.total)} color="var(--holly)" size={gauge}
+                    sub={<span className="num">{x.done + x.wrapped}/{x.total}<span className="text-faint"> emballés</span></span>} />
+                </>}
+              </div>
+            </Panel>
           </div>
-        </>
+        </div>
       )}
     </div>
   );

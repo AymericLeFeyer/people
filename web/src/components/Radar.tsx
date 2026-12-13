@@ -1,14 +1,15 @@
-// Scan de l'entourage (thème Vibe Design) : toi au centre, chaque contact suivi est un point.
-// Distance au centre = temps depuis la dernière nouvelle rapporté à son seuil (anneau « seuil » = à revoir),
-// un secteur par groupe, un balayage qui fait s'allumer les points. Survol : le nom ; clic : la fiche HUD.
-import { useEffect, useMemo, useRef, useState } from 'react';
+// Scan de l'entourage (thème Vibe Design), sur le modèle du scan corporel de Health : toi au centre, chaque contact
+// suivi est un point. Distance au centre = temps depuis la dernière nouvelle rapporté à son seuil (anneau pointillé
+// = seuil, bord = deux fois le seuil), un secteur par groupe, un balayage qui allume les points à son passage.
+// Étiquettes HUD reliées aux secteurs des groupes ; clic sur une étiquette ou un point : la fenêtre « // … ».
+import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { Link } from 'react-router';
-import { Cake, Handshake, MessageCircle, X } from 'lucide-react';
+import { Cake, Handshake, MessageCircle, User, Users } from 'lucide-react';
+import { HudPop, HudStat, ScanBackdrop, StatusDot, STATUS, useDismiss, cx, type HudTone } from 'vibe-design';
 import { api } from '@/lib/api';
 import { useAction } from '@/lib/queries';
 import { de, fmtDate, fmtDM, fullName, inDays, plural, todayStr } from '@/lib/format';
 import { Avatar } from '@/components/common';
-import { cn } from '@/lib/utils';
 import type { ContactView, Group } from '@shared/types.ts';
 
 /** Durée d'un tour de balayage (s). */
@@ -16,19 +17,22 @@ const TURN = 6;
 /** Rayon du radar (unités SVG) ; l'anneau du seuil est à mi-rayon. */
 const R = 100;
 const SEUIL = R / 2;
-/** Marge autour du radar, pour les noms des groupes. */
-const M = 28;
+const M = 6;
 
 export type Level = 'good' | 'warn' | 'bad';
-export const LEVEL: Record<Level, { color: string; word: string }> = {
-  good: { color: 'var(--good)', word: 'À jour' },
-  warn: { color: 'var(--warn)', word: 'Bientôt' },
-  bad: { color: 'var(--bad)', word: 'À revoir' },
+export const LEVEL: Record<Level, { tone: HudTone; color: string; word: string }> = {
+  good: { tone: 'good', color: 'var(--good)', word: 'À jour' },
+  warn: { tone: 'warn', color: 'var(--warn)', word: 'Bientôt' },
+  bad: { tone: 'bad', color: 'var(--bad)', word: 'À revoir' },
 };
 export const levelOf = (c: ContactView): Level => (c.overdue ? 'bad' : c.ratio > 0.75 ? 'warn' : 'good');
+export const hasBirthday = (c: ContactView) => !!c.next_birthday && c.next_birthday.days <= 30;
 
-interface Blip { c: ContactView; angle: number; r: number; x: number; y: number; level: Level; birthday: boolean }
-interface Sector { label: string; start: number; end: number }
+/** Ce que le scan met en avant (depuis « En bref ») : les contacts à revoir, ou ceux qui fêtent bientôt leur anniversaire. */
+export type Highlight = 'bad' | 'birthday' | null;
+
+interface Blip { c: ContactView; angle: number; x: number; y: number; level: Level; birthday: boolean; sector: number }
+interface Sector { key: number; label: string; start: number; end: number; members: ContactView[] }
 
 /** Place les contacts suivis : un secteur par groupe (à la taille du groupe), rayon selon le retard. */
 export function layout(contacts: ContactView[], groups: Group[]): { blips: Blip[]; sectors: Sector[] } {
@@ -43,167 +47,285 @@ export function layout(contacts: ContactView[], groups: Group[]): { blips: Blip[
   for (const id of order) {
     const list = byGroup.get(id)!.sort((a, b) => a.id - b.id);
     const width = (list.length / total) * 360;
-    sectors.push({ label: id === null ? 'Sans groupe' : groups.find((g) => g.id === id)?.label ?? '', start, end: start + width });
+    const key = id ?? -1;
+    sectors.push({ key, label: id === null ? 'Sans groupe' : groups.find((g) => g.id === id)?.label ?? '', start, end: start + width, members: list });
     list.forEach((c, i) => {
       const angle = start + ((i + 0.5) / list.length) * width;
-      // jamais vu : au bord ; sinon 0 → centre, seuil → mi-rayon, deux fois le seuil ou plus → bord
       const r = Math.max(8, Math.min(R - 4, Math.min(c.ratio, 2) * SEUIL));
       const t = ((angle - 90) * Math.PI) / 180;
-      blips.push({ c, angle, r, x: r * Math.cos(t), y: r * Math.sin(t), level: levelOf(c), birthday: !!c.next_birthday && c.next_birthday.days <= 30 });
+      blips.push({ c, angle, x: r * Math.cos(t), y: r * Math.sin(t), level: levelOf(c), birthday: hasBirthday(c), sector: key });
     });
     start += width;
   }
   return { blips, sectors };
 }
 
-function since(c: ContactView) {
-  if (c.days_since === null) return 'Jamais vu';
-  if (c.days_since === 0) return 'Vu aujourd’hui';
-  return `Vu il y a ${plural(c.days_since, 'jour')}`;
-}
+/** Emplacements des étiquettes autour du radar (angle visé, côté, hauteur en %) : les quatre coins, puis le milieu en haut et en bas. */
+type Slot = { angle: number; side: 'left' | 'right' | 'top' | 'bottom'; top: number };
+const SLOTS: Slot[] = [
+  { angle: 315, side: 'left', top: 6 }, { angle: 45, side: 'right', top: 6 },
+  { angle: 135, side: 'right', top: 82 }, { angle: 225, side: 'left', top: 82 },
+  { angle: 0, side: 'top', top: 6 }, { angle: 180, side: 'bottom', top: 82 },
+];
+const angDist = (a: number, b: number) => Math.min(Math.abs(a - b), 360 - Math.abs(a - b));
 
-/** Fiche HUD d'un contact touché sur le radar. */
-function Card({ c, onClose }: { c: ContactView; onClose: () => void }) {
+function since(c: ContactView) {
+  if (c.days_since === null) return 'jamais vu';
+  if (c.days_since === 0) return 'vu aujourd’hui';
+  return `vu il y a ${plural(c.days_since, 'jour')}`;
+}
+const toneOf = (members: ContactView[]): HudTone =>
+  members.some((c) => c.overdue) ? 'bad' : members.some((c) => levelOf(c) === 'warn') ? 'warn' : 'good';
+
+/** Fenêtre d'un contact. */
+function ContactBody({ c }: { c: ContactView }) {
   const seen = useAction((kind: 'visit' | 'news') => api('/api/visits', 'POST', { contact_ids: [c.id], date: todayStr(), kind }), 'C’est noté');
   const lvl = levelOf(c);
   const late = c.days_since === null ? null : c.days_since - (c.threshold ?? 0);
   const pct = c.days_since === null ? 100 : Math.min(100, Math.round(Math.min(c.ratio, 2) * 50));
-  return (
-    <div className="hud-pop w-[min(320px,calc(100vw-2rem))] p-3.5" role="dialog" aria-label={fullName(c)}>
-      <div className="flex items-center gap-3">
-        <Avatar c={c} />
-        <div className="min-w-0 flex-1">
-          <Link to={`/contacts/${c.id}`} className="block truncate font-display font-semibold text-text hover:text-hud">{fullName(c)}</Link>
-          <div className="flex items-center gap-1.5 text-[11px]" style={{ color: LEVEL[lvl].color }}>
-            <span className="h-1.5 w-1.5 rounded-full" style={{ background: LEVEL[lvl].color, boxShadow: `0 0 6px ${LEVEL[lvl].color}` }} />
-            {LEVEL[lvl].word}
-          </div>
-        </div>
-        <button type="button" onClick={onClose} aria-label="Fermer" className="self-start text-muted hover:text-text"><X size={16} /></button>
-      </div>
-      <div className="mt-3 grid grid-cols-3 gap-2">
-        <Cell label="Dernière fois" value={c.days_since === null ? '—' : c.days_since === 0 ? 'auj.' : `${c.days_since} j`} />
-        <Cell label="Seuil" value={`${c.threshold} j`} />
-        <Cell label="Retard" value={late !== null && late > 0 ? `${late} j` : '—'} color={late !== null && late > 0 ? LEVEL.bad.color : undefined} />
-      </div>
-      <div className="mt-3">
-        <div className="h-1 overflow-hidden rounded-full bg-panel-2"><div className="h-full rounded-full" style={{ width: `${pct}%`, background: LEVEL[lvl].color }} /></div>
-        <div className="mt-1 flex justify-between text-[10px] text-faint"><span>{since(c)}</span><span>seuil</span><span>×2</span></div>
-      </div>
-      {c.last_seen && <p className="mt-2 text-[11.5px] text-muted">Dernière nouvelle le {fmtDate(c.last_seen)}</p>}
-      {c.next_birthday && c.next_birthday.days <= 30 && (
-        <p className="mt-1 flex items-center gap-1.5 text-[11.5px] text-ochre"><Cake size={13} />{fmtDM(c.birth_month!, c.birth_day!)}{c.next_birthday.turning ? `, ${c.next_birthday.turning} ans` : ''} · {inDays(c.next_birthday.days).toLowerCase()}</p>
-      )}
-      <div className="mt-3 flex gap-2">
-        <button type="button" className="btn btn-primary flex-1" onClick={() => seen.mutate('visit')} aria-label={`Vu ${fullName(c)} aujourd'hui`}><Handshake size={14} />Vu</button>
-        <button type="button" className="btn flex-1" onClick={() => seen.mutate('news')} aria-label={`Nouvelles ${de(fullName(c))} aujourd'hui`}><MessageCircle size={14} />Nouvelles</button>
+  return <>
+    <div className="mb-3 flex items-center gap-3">
+      <Avatar c={c} />
+      <div className="min-w-0">
+        <div className="truncate font-display text-base font-semibold text-text">{fullName(c)}</div>
+        <div className="text-[11.5px] text-muted">{since(c)}</div>
       </div>
     </div>
-  );
-}
-
-function Cell({ label, value, color }: { label: string; value: string; color?: string }) {
-  return (
-    <div className="rounded-md border border-line bg-panel-2/60 px-2 py-1.5">
-      <div className="label !text-[8.5px]">{label}</div>
-      <div className="num text-[15px]" style={color ? { color } : undefined}>{value}</div>
+    <div className="mb-3 grid grid-cols-3 gap-2">
+      <HudStat label="Dernière fois" value={c.days_since === null ? '—' : c.days_since === 0 ? 'auj.' : `${c.days_since} j`} color={LEVEL[lvl].color} />
+      <HudStat label="Seuil" value={`${c.threshold} j`} />
+      <HudStat label="Retard" value={late !== null && late > 0 ? `${late} j` : '—'} />
     </div>
-  );
+    <div className="h-1 overflow-hidden rounded-full bg-panel-2"><div className="h-full rounded-full" style={{ width: `${pct}%`, background: LEVEL[lvl].color }} /></div>
+    <div className="mt-1 flex justify-between text-[10px] text-faint"><span>0</span><span>seuil</span><span>×2</span></div>
+    {c.last_seen && <p className="mt-2 text-[11.5px] text-muted">Dernière nouvelle le {fmtDate(c.last_seen)}.</p>}
+    {hasBirthday(c) && (
+      <p className="mt-1 flex items-center gap-1.5 text-[11.5px] text-ochre"><Cake size={13} />Anniversaire le {fmtDM(c.birth_month!, c.birth_day!)}{c.next_birthday!.turning ? ` (${c.next_birthday!.turning} ans)` : ''}, {inDays(c.next_birthday!.days).toLowerCase()}</p>
+    )}
+    <div className="mt-3 flex gap-2">
+      <button type="button" className="btn btn-primary flex-1 justify-center" onClick={() => seen.mutate('visit')} aria-label={`Vu ${fullName(c)} aujourd'hui`}><Handshake size={14} />Vu</button>
+      <button type="button" className="btn flex-1 justify-center" onClick={() => seen.mutate('news')} aria-label={`Nouvelles ${de(fullName(c))} aujourd'hui`}><MessageCircle size={14} />Nouvelles</button>
+    </div>
+    <Link to={`/contacts/${c.id}`} className="label mt-3 inline-block hover:text-hud" style={{ color: 'var(--hud)' }}>fiche →</Link>
+  </>;
 }
 
-export function Radar({ contacts, groups, focus, onFocus }: {
-  contacts: ContactView[]; groups: Group[]; focus: number | null; onFocus: (id: number | null) => void;
+/** Fenêtre d'un groupe : ses membres, du plus en retard au plus à jour. */
+function GroupBody({ s, onPick }: { s: Sector; onPick: (id: number) => void }) {
+  const list = [...s.members].sort((a, b) => b.ratio - a.ratio);
+  return <>
+    <div className="mb-3 grid grid-cols-3 gap-2">
+      <HudStat label="Suivis" value={s.members.length} color="var(--hud)" />
+      <HudStat label="À jour" value={s.members.filter((c) => levelOf(c) === 'good').length} />
+      <HudStat label="À revoir" value={s.members.filter((c) => c.overdue).length} />
+    </div>
+    <ul className="max-h-56 space-y-0.5 overflow-y-auto pr-1">
+      {list.map((c) => {
+        const late = c.days_since === null ? null : c.days_since - (c.threshold ?? 0);
+        return (
+          <li key={c.id}>
+            <button type="button" onClick={() => onPick(c.id)} className="flex w-full items-center gap-2 rounded px-1.5 py-1 text-left text-[12.5px] hover:bg-panel-2">
+              <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: LEVEL[levelOf(c)].color }} />
+              <span className="min-w-0 flex-1 truncate text-text">{fullName(c)}</span>
+              {hasBirthday(c) && <Cake size={12} className="shrink-0 text-ochre" />}
+              <span className="num shrink-0 text-[11.5px]" style={{ color: LEVEL[levelOf(c)].color }}>{late === null ? 'jamais' : late > 0 ? `+${late} j` : `${c.days_since} j`}</span>
+            </button>
+          </li>
+        );
+      })}
+    </ul>
+  </>;
+}
+
+export function EntourageScan({ contacts, groups, highlight, pick, onPick }: {
+  contacts: ContactView[]; groups: Group[]; highlight?: Highlight;
+  /** Contact ouvert depuis l'extérieur (« Signaux ») ; `n` change à chaque demande. */
+  pick?: { id: number; n: number } | null; onPick?: (id: number | null) => void;
 }) {
   const { blips, sectors } = useMemo(() => layout(contacts, groups), [contacts, groups]);
-  const [hover, setHover] = useState<Blip | null>(null);
-  const box = useRef<HTMLDivElement>(null);
-  const picked = blips.find((b) => b.c.id === focus) ?? null;
-  const off = contacts.filter((c) => !c.tracked && !c.hidden).length;
+  const [open, setOpen] = useState<{ kind: 'contact' | 'group'; id: number } | null>(null);
+  const [hover, setHover] = useState<number | null>(null); // secteur survolé
+  const [hoverBlip, setHoverBlip] = useState<Blip | null>(null);
+  const box = useDismiss<HTMLDivElement>(open !== null, () => setOpen(null));
+  useLayoutEffect(() => { if (pick) setOpen({ kind: 'contact', id: pick.id }); }, [pick]);
+  const close = () => { setOpen(null); onPick?.(null); };
 
-  // Échap ou clic hors de la fiche : on la ferme
-  useEffect(() => {
-    if (!picked) return;
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') onFocus(null); };
-    document.addEventListener('keydown', key);
-    return () => document.removeEventListener('keydown', key);
-  }, [picked, onFocus]);
 
-  const pct = (v: number) => `${50 + (v / (R + M)) * 50}%`;
+  // taille du cadre → géométrie du radar et traits étiquette → secteur
+  const [size, setSize] = useState({ w: 0, h: 0 });
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setSize({ w: el.clientWidth, h: el.clientHeight }));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [box]);
+  const mobile = size.w > 0 && size.w < 512;
+  // étiquettes : chaque groupe prend l'emplacement libre le plus proche de son secteur
+  const tags = useMemo(() => {
+    const free: Slot[] = [...SLOTS];
+    return [...sectors].sort((a, b) => b.members.length - a.members.length).slice(0, SLOTS.length).map((s) => {
+      const mid = (s.start + s.end) / 2;
+      free.sort((a, b) => angDist(a.angle, mid) - angDist(b.angle, mid));
+      return { s, mid, slot: free.shift()! };
+    });
+  }, [sectors]);
+  // avec des étiquettes au milieu en haut et en bas, le radar laisse leur place
+  const D = Math.min(size.w * (mobile ? 0.94 : 0.8), size.h * 0.8, sectors.length > 4 ? size.h * 0.64 - 24 : Infinity);
+  const cx0 = size.w / 2, cy0 = size.h / 2 + 4;
+  const rp = (D / 2) * (R / (R + M));
+  const tagRefs = useRef<Record<number, HTMLButtonElement | null>>({});
+  const [lines, setLines] = useState<Record<number, string>>({});
+  useLayoutEffect(() => {
+    if (!size.w) return;
+    const out: Record<number, string> = {};
+    for (const { s, mid, slot } of tags) {
+      const t = tagRefs.current[s.key];
+      if (!t) continue;
+      const a = ((mid - 90) * Math.PI) / 180;
+      const end = `${cx0 + rp * Math.cos(a)},${cy0 + rp * Math.sin(a)}`;
+      if (slot.side === 'top' || slot.side === 'bottom') {
+        const x0 = t.offsetLeft + t.offsetWidth / 2, y0 = slot.side === 'top' ? t.offsetTop + t.offsetHeight : t.offsetTop;
+        out[s.key] = `${x0},${y0} ${x0},${y0 + (slot.side === 'top' ? 14 : -14)} ${end}`;
+      } else {
+        const x0 = slot.side === 'left' ? t.offsetLeft + t.offsetWidth : t.offsetLeft, y0 = t.offsetTop + t.offsetHeight / 2;
+        out[s.key] = `${x0},${y0} ${x0 + (slot.side === 'left' ? 18 : -18)},${y0} ${end}`;
+      }
+    }
+    setLines(out);
+  }, [tags, size, cx0, cy0, rp]);
+
+  const litSector = open?.kind === 'group' ? open.id : hover;
+  const openContact = open?.kind === 'contact' ? blips.find((b) => b.c.id === open.id) ?? null : null;
+  const openGroup = open?.kind === 'group' ? sectors.find((s) => s.key === open.id) ?? null : null;
+  const dim = (b: Blip) => (highlight === 'bad' ? b.level !== 'bad' : highlight === 'birthday' ? !b.birthday : litSector !== null && b.sector !== litSector);
+  const px = (v: number) => (v / (R + M)) * (D / 2);
+  const groupSlot = openGroup ? tags.find((t) => t.s.key === openGroup.key)?.slot : undefined;
+
+  // fenêtre posée du côté de l'étiquette ou du point (en bas sur téléphone)
+  const popStyle = (side: 'left' | 'right', below: boolean): CSSProperties =>
+    mobile ? {} : { ...(side === 'left' ? { left: 12 } : { right: 12 }), width: 320, ...(below ? { bottom: 12 } : { top: 40 }) };
+
   return (
-    <div>
-      <div ref={box} className="relative mx-auto aspect-square w-full max-w-[560px] select-none" onClick={(e) => { if (e.target === e.currentTarget) onFocus(null); }}>
+    <div ref={box} className="@container relative h-[540px] select-none sm:h-[640px] lg:h-full lg:min-h-[640px]">
+      <ScanBackdrop label="Scan de l'entourage" />
+
+      {size.w > 0 && <>
         {/* balayage */}
-        <div aria-hidden className="radar-sweep pointer-events-none absolute rounded-full" style={{ inset: `${(M / (R + M)) * 50}%`, animationDuration: `${TURN}s` }} />
-        <svg viewBox={`${-R - M} ${-R - M} ${2 * (R + M)} ${2 * (R + M)}`} className="absolute inset-0 h-full w-full" role="img"
-          aria-label={`Radar de ton entourage : ${plural(blips.length, 'contact suivi', 'contacts suivis')}, ${blips.filter((b) => b.level === 'bad').length} à revoir`}
-          onClick={(e) => { if ((e.target as Element).tagName === 'svg') onFocus(null); }}>
+        <div aria-hidden className="radar-sweep pointer-events-none absolute rounded-full"
+          style={{ left: cx0 - rp, top: cy0 - rp, width: 2 * rp, height: 2 * rp, animationDuration: `${TURN}s` }} />
+        <svg className="absolute" style={{ left: cx0 - D / 2, top: cy0 - D / 2, width: D, height: D }}
+          viewBox={`${-R - M} ${-R - M} ${2 * (R + M)} ${2 * (R + M)}`} role="img"
+          aria-label={`Radar de ton entourage : ${plural(blips.length, 'contact suivi', 'contacts suivis')}, ${blips.filter((b) => b.level === 'bad').length} à revoir`}>
           <defs>
             <radialGradient id="radar-bg"><stop offset="0%" stopColor="var(--hud)" stopOpacity="0.10" /><stop offset="100%" stopColor="var(--hud)" stopOpacity="0" /></radialGradient>
           </defs>
           <circle r={R} fill="url(#radar-bg)" />
-          {/* zone « à revoir » au-delà du seuil */}
           <circle r={(R + SEUIL) / 2} fill="none" stroke="var(--bad)" strokeOpacity="0.07" strokeWidth={R - SEUIL} />
           {[0.25, 0.5, 0.75, 1].map((k) => (
             <circle key={k} r={R * k} fill="none" stroke={k === 0.5 ? 'var(--hud)' : 'var(--line)'} strokeOpacity={k === 0.5 ? 0.55 : 1} strokeWidth={k === 0.5 ? 0.6 : 0.4} strokeDasharray={k === 0.5 ? '2 2' : undefined} />
           ))}
           <text x={2} y={-SEUIL - 2} fontSize="4.2" fill="var(--hud)" fillOpacity="0.8" className="font-mono uppercase tracking-widest">seuil</text>
           <text x={2} y={-R + 5} fontSize="4.2" fill="var(--bad)" fillOpacity="0.8" className="font-mono uppercase tracking-widest">×2</text>
-          {/* secteurs des groupes */}
-          {sectors.length > 1 && sectors.map((s) => {
-            const t = ((s.start - 90) * Math.PI) / 180;
-            return <line key={`l${s.start}`} x1={0} y1={0} x2={R * Math.cos(t)} y2={R * Math.sin(t)} stroke="var(--line)" strokeWidth="0.4" />;
-          })}
           {sectors.map((s) => {
-            const mid = (s.start + s.end) / 2;
-            const t = ((mid - 90) * Math.PI) / 180;
-            const x = (R + 8) * Math.cos(t), y = (R + 8) * Math.sin(t);
+            const a0 = ((s.start - 90) * Math.PI) / 180, a1 = ((s.end - 90) * Math.PI) / 180;
+            const lit = litSector === s.key;
             return (
-              <text key={`t${s.start}`} x={x} y={y} fontSize="4.6" textAnchor={Math.abs(x) < 12 ? 'middle' : x > 0 ? 'start' : 'end'} dominantBaseline="middle"
-                fill="var(--muted)" className="font-mono uppercase tracking-wider">{s.label}</text>
+              <g key={s.key}>
+                {lit && sectors.length > 1 && <path d={`M0 0 L${R * Math.cos(a0)} ${R * Math.sin(a0)} A${R} ${R} 0 ${s.end - s.start > 180 ? 1 : 0} 1 ${R * Math.cos(a1)} ${R * Math.sin(a1)}Z`} fill="var(--hud)" fillOpacity="0.07" />}
+                {sectors.length > 1 && <line x1={0} y1={0} x2={R * Math.cos(a0)} y2={R * Math.sin(a0)} stroke="var(--line)" strokeWidth="0.4" />}
+              </g>
             );
           })}
-          {/* toi */}
           <circle r="2.6" fill="var(--hud)" className="radar-core" />
           <circle r="5.5" fill="none" stroke="var(--hud)" strokeOpacity="0.5" strokeWidth="0.5" />
-          {/* contacts */}
           {blips.map((b) => {
             const col = LEVEL[b.level].color;
-            const on = focus === b.c.id;
+            const on = openContact?.c.id === b.c.id;
             return (
-              <g key={b.c.id} transform={`translate(${b.x} ${b.y})`} className="cursor-pointer" role="button" tabIndex={0}
-                aria-label={`${fullName(b.c)} : ${since(b.c).toLowerCase()}, ${LEVEL[b.level].word.toLowerCase()}`}
-                onPointerEnter={() => setHover(b)} onPointerLeave={() => setHover((h) => (h === b ? null : h))}
-                onClick={(e) => { e.stopPropagation(); onFocus(on ? null : b.c.id); }}
-                onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onFocus(on ? null : b.c.id); } }}>
+              <g key={b.c.id} transform={`translate(${b.x} ${b.y})`} opacity={dim(b) ? 0.2 : 1} className="cursor-pointer transition-opacity duration-300 focus:outline-none"
+                role="button" tabIndex={0} aria-label={`${fullName(b.c)} : ${since(b.c)}, ${LEVEL[b.level].word.toLowerCase()}`}
+                onPointerEnter={() => setHoverBlip(b)} onPointerLeave={() => setHoverBlip((h) => (h === b ? null : h))}
+                onClick={() => setOpen(on ? null : { kind: 'contact', id: b.c.id })}
+                onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setOpen(on ? null : { kind: 'contact', id: b.c.id }); } }}>
                 <circle r="9" fill="transparent" />
                 {b.birthday && <circle r="5.6" fill="none" stroke="var(--ochre)" strokeWidth="0.8" strokeDasharray="1.6 1.2" />}
                 <circle r="6" fill={col} className="radar-echo" style={{ animationDuration: `${TURN}s`, animationDelay: `${(b.angle / 360) * TURN}s` }} />
-                <circle r={on ? 4 : 3} fill={b.c.days_since === null ? 'var(--bg)' : col} stroke={col} strokeWidth={b.c.days_since === null ? 1 : 0.8}
-                  style={{ filter: `drop-shadow(0 0 2px ${col})` }} />
+                <circle r={on ? 4 : 3} fill={b.c.days_since === null ? 'var(--bg)' : col} stroke={col} strokeWidth={b.c.days_since === null ? 1 : 0.8} style={{ filter: `drop-shadow(0 0 2px ${col})` }} />
                 {on && <circle r="7.5" fill="none" stroke="var(--hud)" strokeWidth="0.7" />}
               </g>
             );
           })}
         </svg>
-        {hover && !picked && (
-          <div className="pointer-events-none absolute z-10 -translate-x-1/2 -translate-y-[calc(100%+12px)] whitespace-nowrap rounded-md border border-hud/40 bg-overlay/95 px-2.5 py-1 text-xs backdrop-blur"
-            style={{ left: pct(hover.x), top: pct(hover.y) }}>
-            <span className="font-semibold text-text">{fullName(hover.c)}</span><span className="text-muted"> · {since(hover.c).toLowerCase()}</span>
+
+        {/* traits étiquette → secteur */}
+        <svg className="pointer-events-none absolute inset-0 h-full w-full overflow-visible" aria-hidden>
+          {tags.map(({ s, mid }) => {
+            const on = litSector === s.key;
+            const a = ((mid - 90) * Math.PI) / 180;
+            const pt = { x: cx0 + rp * Math.cos(a), y: cy0 + rp * Math.sin(a) };
+            return lines[s.key] ? (
+              <g key={s.key} style={{ color: 'var(--hud)' }} opacity={on ? 1 : litSector !== null ? 0.25 : 0.6}>
+                <polyline points={lines[s.key]} fill="none" stroke="currentColor" strokeWidth={on ? 1.4 : 1} strokeDasharray={on ? '4 4' : undefined} className={on ? 'dash' : undefined} />
+                <circle cx={pt.x} cy={pt.y} r={on ? 9 : 6} fill={STATUS[toneOf(s.members)]} className="ping" opacity={0.5} />
+                <circle cx={pt.x} cy={pt.y} r={on ? 4 : 3} fill="currentColor" style={{ filter: 'drop-shadow(0 0 4px var(--hud))' }} />
+              </g>
+            ) : null;
+          })}
+        </svg>
+
+        {/* étiquettes des groupes */}
+        {tags.map(({ s, slot }) => {
+          const on = litSector === s.key;
+          const ok = s.members.filter((c) => levelOf(c) === 'good').length;
+          const late = s.members.filter((c) => c.overdue).length;
+          const bday = s.members.filter(hasBirthday).length;
+          return (
+            <button key={s.key} ref={(el) => { tagRefs.current[s.key] = el; }} type="button" aria-expanded={openGroup?.key === s.key}
+              onMouseEnter={() => setHover(s.key)} onMouseLeave={() => setHover(null)} onFocus={() => setHover(s.key)} onBlur={() => setHover(null)}
+              onClick={() => setOpen(openGroup?.key === s.key ? null : { kind: 'group', id: s.key })}
+              className={cx('hud-tag absolute z-10 transition-opacity duration-300', open && !on && 'opacity-25', 'w-[104px] rounded-md px-1.5 py-1 @lg:w-[156px] @lg:px-2.5 @lg:py-1.5', slot.side === 'left' ? 'left-1.5 text-left @lg:left-4' : slot.side === 'right' ? 'right-1.5 text-right @lg:right-4' : 'left-1/2 -translate-x-1/2 text-center')}
+              style={{ top: `${slot.top}%`, ['--c' as string]: 'var(--hud)' }} data-on={on}>
+              <div className={cx('flex items-center gap-1.5', slot.side === 'right' && 'flex-row-reverse', (slot.side === 'top' || slot.side === 'bottom') && 'justify-center')}>
+                <Users size={12} className="shrink-0 text-hud" />
+                <span className="label truncate !text-[9px] !tracking-[0.08em] !text-hud @lg:!tracking-[0.14em]">{s.label}</span>
+                <span className={slot.side === 'left' ? 'ml-auto' : slot.side === 'right' ? 'mr-auto' : ''}><StatusDot tone={toneOf(s.members)} size={6} /></span>
+              </div>
+              <div className="num truncate text-[14px] font-semibold leading-tight @lg:text-xl">{ok}<span className="text-[0.62em] font-medium text-muted @lg:text-[0.7em]">/{s.members.length} à jour</span></div>
+              <div className="hidden truncate text-[10.5px] text-muted @lg:block">{late ? `${late} à revoir` : 'personne en retard'}{bday ? ` · ${bday} anniv.` : ''}</div>
+            </button>
+          );
+        })}
+
+        {hoverBlip && !open && (
+          <div className="pointer-events-none absolute z-20 -translate-x-1/2 -translate-y-[calc(100%+12px)] whitespace-nowrap rounded-md border border-hud/40 bg-overlay/95 px-2.5 py-1 text-xs backdrop-blur"
+            style={{ left: cx0 + px(hoverBlip.x), top: cy0 + px(hoverBlip.y) }}>
+            <span className="font-semibold text-text">{fullName(hoverBlip.c)}</span><span className="text-muted"> · {since(hoverBlip.c)}</span>
           </div>
         )}
-        {picked && (
-          <div className={cn('absolute z-20 -translate-x-1/2', picked.y < 0 ? 'translate-y-4' : '-translate-y-[calc(100%+16px)]')}
-            style={{ left: `clamp(10.5rem, ${pct(picked.x)}, calc(100% - 10.5rem))`, top: pct(picked.y) }}>
-            <Card c={picked.c} onClose={() => onFocus(null)} />
-          </div>
-        )}
-      </div>
-      <div className="mt-3 flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 text-[11px] text-muted">
+      </>}
+
+      {openContact && (
+        <HudPop key={`c${openContact.c.id}`} title={fullName(openContact.c)} icon={User} tone={LEVEL[openContact.level].tone} word={LEVEL[openContact.level].word} onClose={close}
+          className={cx('absolute', mobile && 'inset-x-2 bottom-2 max-h-[60%] w-auto overflow-y-auto')} style={popStyle(openContact.x < 0 ? 'right' : 'left', openContact.y < 0)}>
+          <ContactBody c={openContact.c} />
+        </HudPop>
+      )}
+      {openGroup && (
+        <HudPop key={`g${openGroup.key}`} title={openGroup.label} icon={Users} tone={toneOf(openGroup.members)}
+          word={openGroup.members.some((c) => c.overdue) ? `${openGroup.members.filter((c) => c.overdue).length} à revoir` : undefined} onClose={close}
+          className={cx('absolute', mobile && 'inset-x-2 bottom-2 max-h-[60%] w-auto overflow-y-auto')}
+          style={popStyle(groupSlot?.side === 'right' ? 'right' : 'left', (groupSlot?.top ?? 0) > 50)}>
+          <GroupBody s={openGroup} onPick={(id) => setOpen({ kind: 'contact', id })} />
+        </HudPop>
+      )}
+
+      {/* légende */}
+      <div className="pointer-events-none absolute inset-x-0 bottom-2 hidden flex-wrap items-center justify-center gap-x-4 gap-y-1 text-[10.5px] text-muted @lg:flex">
         {(Object.keys(LEVEL) as Level[]).map((l) => (
           <span key={l} className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full" style={{ background: LEVEL[l].color }} />{LEVEL[l].word} · {blips.filter((b) => b.level === l).length}</span>
         ))}
-        <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full border border-dashed border-ochre" />Anniversaire sous 30 j</span>
-        {off > 0 && <span className="text-faint">{plural(off, 'contact', 'contacts')} sans suivi hors radar</span>}
+        <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full border border-dashed border-ochre" />Anniversaire · 30 j</span>
       </div>
     </div>
   );
