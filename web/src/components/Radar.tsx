@@ -32,42 +32,62 @@ export const hasBirthday = (c: ContactView) => !!c.next_birthday && c.next_birth
 export type Highlight = 'bad' | 'birthday' | null;
 
 interface Blip { c: ContactView; angle: number; x: number; y: number; level: Level; birthday: boolean; sector: number }
-interface Sector { key: number; label: string; start: number; end: number; members: ContactView[] }
+interface Sector { key: number; label: string; start: number; end: number; members: ContactView[]; slot?: Slot }
 
-/** Place les contacts suivis : un secteur par groupe (à la taille du groupe), rayon selon le retard. */
+/** Emplacements des étiquettes autour du radar (angle visé, côté, hauteur en %). */
+type Slot = { angle: number; side: 'left' | 'right' | 'top' | 'bottom'; top: number };
+const TL: Slot = { angle: 315, side: 'left', top: 6 }, TR: Slot = { angle: 45, side: 'right', top: 6 };
+const BR: Slot = { angle: 135, side: 'right', top: 82 }, BL: Slot = { angle: 225, side: 'left', top: 82 };
+const TOP: Slot = { angle: 0, side: 'top', top: 6 }, BOTTOM: Slot = { angle: 180, side: 'bottom', top: 82 };
+/** Emplacements selon le nombre de groupes : les quatre coins d'abord (le premier groupe en haut à gauche), puis le milieu en haut et en bas. */
+const CORNERS: Record<number, Slot[]> = { 1: [TL], 2: [TL, BR], 3: [TL, TR, BOTTOM], 4: [TL, TR, BR, BL] };
+
+/**
+ * Place les contacts suivis. Chaque groupe reçoit un emplacement d'étiquette (les quatre plus grands groupes vont aux coins,
+ * dans l'ordre des groupes ; les autres au milieu en haut puis en bas), puis le camembert est découpé dans l'ordre
+ * des emplacements autour du cercle et tourné pour que chaque secteur fasse face à son étiquette.
+ * Rayon d'un point selon le retard.
+ */
 export function layout(contacts: ContactView[], groups: Group[]): { blips: Blip[]; sectors: Sector[] } {
   const tracked = contacts.filter((c) => c.tracked && !c.hidden);
   const byGroup = new Map<number | null, ContactView[]>();
   for (const c of tracked) byGroup.set(c.group_id, [...(byGroup.get(c.group_id) ?? []), c]);
-  const order = [...groups.map((g) => g.id as number | null), null].filter((id) => byGroup.has(id));
+  const ids = [...groups.map((g) => g.id as number | null), null].filter((id) => byGroup.has(id));
+  const size = (id: number | null) => byGroup.get(id)!.length;
+  const big = new Set([...ids].sort((a, b) => size(b) - size(a)).slice(0, 4));
+  const main = ids.filter((id) => big.has(id)), rest = ids.filter((id) => !big.has(id));
+  const slotOf = new Map<number | null, Slot | undefined>();
+  main.forEach((id, i) => slotOf.set(id, (CORNERS[main.length] ?? [])[i]));
+  rest.forEach((id, i) => slotOf.set(id, [TOP, BOTTOM][i]));
+  // ordre autour du cercle : celui des emplacements (les groupes sans étiquette à la suite)
+  const order = [...ids].sort((a, b) => (slotOf.get(a)?.angle ?? 999) - (slotOf.get(b)?.angle ?? 999));
   const total = tracked.length || 1;
+  const width = (id: number | null) => (size(id) / total) * 360;
+  // rotation : moyenne circulaire des écarts entre le milieu de chaque secteur et l'angle de son étiquette
+  let acc = 0, sx = 0, sy = 0;
+  for (const id of order) {
+    const mid = acc + width(id) / 2, slot = slotOf.get(id);
+    if (slot) { const d = ((slot.angle - mid) * Math.PI) / 180; sx += Math.cos(d) * size(id); sy += Math.sin(d) * size(id); }
+    acc += width(id);
+  }
+  let start = sx || sy ? (Math.atan2(sy, sx) * 180) / Math.PI : 0;
   const blips: Blip[] = [];
   const sectors: Sector[] = [];
-  let start = 0;
   for (const id of order) {
     const list = byGroup.get(id)!.sort((a, b) => a.id - b.id);
-    const width = (list.length / total) * 360;
+    const w = width(id);
     const key = id ?? -1;
-    sectors.push({ key, label: id === null ? 'Sans groupe' : groups.find((g) => g.id === id)?.label ?? '', start, end: start + width, members: list });
+    sectors.push({ key, label: id === null ? 'Sans groupe' : groups.find((g) => g.id === id)?.label ?? '', start, end: start + w, members: list, slot: slotOf.get(id) });
     list.forEach((c, i) => {
-      const angle = start + ((i + 0.5) / list.length) * width;
+      const angle = start + ((i + 0.5) / list.length) * w;
       const r = Math.max(8, Math.min(R - 4, Math.min(c.ratio, 2) * SEUIL));
       const t = ((angle - 90) * Math.PI) / 180;
-      blips.push({ c, angle, x: r * Math.cos(t), y: r * Math.sin(t), level: levelOf(c), birthday: hasBirthday(c), sector: key });
+      blips.push({ c, angle: ((angle % 360) + 360) % 360, x: r * Math.cos(t), y: r * Math.sin(t), level: levelOf(c), birthday: hasBirthday(c), sector: key });
     });
-    start += width;
+    start += w;
   }
   return { blips, sectors };
 }
-
-/** Emplacements des étiquettes autour du radar (angle visé, côté, hauteur en %) : les quatre coins, puis le milieu en haut et en bas. */
-type Slot = { angle: number; side: 'left' | 'right' | 'top' | 'bottom'; top: number };
-const SLOTS: Slot[] = [
-  { angle: 315, side: 'left', top: 6 }, { angle: 45, side: 'right', top: 6 },
-  { angle: 135, side: 'right', top: 82 }, { angle: 225, side: 'left', top: 82 },
-  { angle: 0, side: 'top', top: 6 }, { angle: 180, side: 'bottom', top: 82 },
-];
-const angDist = (a: number, b: number) => Math.min(Math.abs(a - b), 360 - Math.abs(a - b));
 
 function since(c: ContactView) {
   if (c.days_since === null) return 'jamais vu';
@@ -162,16 +182,9 @@ export function EntourageScan({ contacts, groups, highlight, pick, onPick }: {
   }, [box]);
   const mobile = size.w > 0 && size.w < 512;
   // étiquettes : chaque groupe prend l'emplacement libre le plus proche de son secteur
-  const tags = useMemo(() => {
-    const free: Slot[] = [...SLOTS];
-    return [...sectors].sort((a, b) => b.members.length - a.members.length).slice(0, SLOTS.length).map((s) => {
-      const mid = (s.start + s.end) / 2;
-      free.sort((a, b) => angDist(a.angle, mid) - angDist(b.angle, mid));
-      return { s, mid, slot: free.shift()! };
-    });
-  }, [sectors]);
+  const tags = useMemo(() => sectors.filter((s) => s.slot).map((s) => ({ s, slot: s.slot! })), [sectors]);
   // avec des étiquettes au milieu en haut et en bas, le radar laisse leur place
-  const D = Math.min(size.w * (mobile ? 0.94 : 0.8), size.h * 0.8, sectors.length > 4 ? size.h * 0.64 - 24 : Infinity);
+  const D = Math.min(size.w * (mobile ? 0.94 : 0.8), size.h * 0.8, tags.some((t) => t.slot.side === 'top' || t.slot.side === 'bottom') ? size.h * 0.64 - 24 : Infinity);
   const cx0 = size.w / 2, cy0 = size.h / 2 + 4;
   const rp = (D / 2) * (R / (R + M));
   const tagRefs = useRef<Record<number, HTMLButtonElement | null>>({});
