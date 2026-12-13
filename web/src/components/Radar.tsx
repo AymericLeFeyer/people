@@ -188,7 +188,7 @@ export function EntourageScan({ contacts, groups, highlight, pick, onPick }: {
   const cx0 = size.w / 2, cy0 = size.h / 2 + 4;
   const rp = (D / 2) * (R / (R + M));
   const tagRefs = useRef<Record<number, HTMLButtonElement | null>>({});
-  // traits : de l'étiquette vers le centre du radar ; ils passent derrière le radar, le point marque leur entrée
+  // traits : de l'étiquette au milieu de son secteur, sur le bord du radar (le camembert est tourné pour faire face aux étiquettes)
   const [lines, setLines] = useState<Record<number, { points: string; dot: [number, number] }>>({});
   useLayoutEffect(() => {
     if (!size.w) return;
@@ -204,8 +204,9 @@ export function EntourageScan({ contacts, groups, highlight, pick, onPick }: {
         x0 = slot.side === 'left' ? t.offsetLeft + t.offsetWidth : t.offsetLeft; y0 = ey = t.offsetTop + t.offsetHeight / 2;
         ex = x0 + (slot.side === 'left' ? 18 : -18);
       }
-      const a = Math.atan2(ey - cy0, ex - cx0);
-      out[s.key] = { points: `${x0},${y0} ${ex},${ey} ${cx0},${cy0}`, dot: [cx0 + rp * Math.cos(a), cy0 + rp * Math.sin(a)] };
+      const a = (((s.start + s.end) / 2 - 90) * Math.PI) / 180;
+      const dot: [number, number] = [cx0 + rp * Math.cos(a), cy0 + rp * Math.sin(a)];
+      out[s.key] = { points: `${x0},${y0} ${ex},${ey} ${dot[0]},${dot[1]}`, dot };
     }
     setLines(out);
   }, [tags, size, cx0, cy0, rp]);
@@ -226,7 +227,7 @@ export function EntourageScan({ contacts, groups, highlight, pick, onPick }: {
       <ScanBackdrop label="Scan de l'entourage" />
 
       {size.w > 0 && <>
-        {/* traits vers les étiquettes : ils visent le centre et disparaissent derrière le radar */}
+        {/* traits des étiquettes jusqu'au bord de leur secteur */}
         <svg className="pointer-events-none absolute inset-0 h-full w-full overflow-visible" aria-hidden>
           {tags.map(({ s }) => {
             const on = litSector === s.key, l = lines[s.key];
@@ -234,8 +235,6 @@ export function EntourageScan({ contacts, groups, highlight, pick, onPick }: {
               className={on ? 'dash' : undefined} opacity={on ? 1 : litSector !== null ? 0.18 : 0.5} /> : null;
           })}
         </svg>
-        {/* le disque du radar cache la fin des traits */}
-        <div aria-hidden className="pointer-events-none absolute rounded-full bg-panel" style={{ left: cx0 - rp, top: cy0 - rp, width: 2 * rp, height: 2 * rp }} />
         {/* balayage */}
         <div aria-hidden className="radar-sweep pointer-events-none absolute rounded-full"
           style={{ left: cx0 - rp, top: cy0 - rp, width: 2 * rp, height: 2 * rp, animationDuration: `${TURN}s` }} />
