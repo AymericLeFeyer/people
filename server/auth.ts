@@ -28,6 +28,8 @@ export interface AuthConfig {
   verify: ((pw: unknown) => boolean) | null;
   fingerprint: string | null;
   warnings: string[];
+  /** Empreinte SHA-256 (hex) du jeton des agents (PEOPLE_AGENT_TOKEN_HASH), ou null : pas d'accès agent. */
+  agentTokenHash: Buffer | null;
 }
 
 export function configure({ host, env = process.env }: { host: string; env?: NodeJS.ProcessEnv }): AuthConfig {
@@ -55,7 +57,33 @@ export function configure({ host, env = process.env }: { host: string; env?: Nod
   let key = getSetting<string>('session_key');
   if (!key) { key = crypto.randomBytes(32).toString('hex'); setSetting('session_key', key); }
   const fingerprint = secretSource ? crypto.createHmac('sha256', key).update(secretSource).digest('hex') : null;
-  return { mode, verify, fingerprint, warnings };
+  const agentHex = (env.PEOPLE_AGENT_TOKEN_HASH || '').trim().toLowerCase();
+  if (agentHex && !/^[0-9a-f]{64}$/.test(agentHex)) throw new Error('PEOPLE_AGENT_TOKEN_HASH doit être l\'empreinte SHA-256 du jeton (64 caractères hexadécimaux) : printf %s "$JETON" | shasum -a 256');
+  return { mode, verify, fingerprint, warnings, agentTokenHash: agentHex ? Buffer.from(agentHex, 'hex') : null };
+}
+
+/**
+ * Ce qu'un agent (le QG AyLabs) a le droit de faire avec son jeton : lire les proches et leurs
+ * visites, cadeaux et calendrier ; ajouter ou modifier une visite. Jamais supprimer, jamais
+ * l'administration (sauvegardes, Google, import/export), jamais les photos.
+ */
+export const AGENT_ROUTES: [method: string, re: RegExp][] = [
+  ['GET', /^\/api\/contacts$/],
+  ['GET', /^\/api\/contacts\/\d+$/],
+  ['GET', /^\/api\/calendar$/],
+  ['GET', /^\/api\/gifts(\/overview|\/\d+)?$/],
+  ['GET', /^\/api\/christmases(\/\d+)?$/],
+  ['POST', /^\/api\/visits$/],
+  ['PUT', /^\/api\/visits\/\d+$/],
+];
+
+export const agentAllowed = (method: string, pathname: string): boolean =>
+  AGENT_ROUTES.some(([m, re]) => m === method && re.test(pathname));
+
+/** Le jeton envoyé en `Authorization: Bearer …` : `null` s'il n'y en a pas. */
+export function bearer(req: IncomingMessage): string | null {
+  const m = /^Bearer\s+(\S+)$/i.exec(String(req.headers.authorization || ''));
+  return m ? m[1] : null;
 }
 
 const sha = (s: string): string => crypto.createHash('sha256').update(s).digest('hex');
@@ -86,6 +114,12 @@ export function createAuth(conf: AuthConfig, { secure }: { secure: boolean }) {
 
   return {
     required: conf.mode !== 'off',
+
+    /** Le jeton d'agent est-il le bon ? (comparaison à temps constant de l'empreinte) */
+    agent(token: string): boolean {
+      if (!conf.agentTokenHash) return false;
+      return crypto.timingSafeEqual(crypto.createHash('sha256').update(token).digest(), conf.agentTokenHash);
+    },
 
     /** Renvoie { ok, setCookie? } pour une requête. */
     check(req: IncomingMessage): { ok: boolean; setCookie?: string } {

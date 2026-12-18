@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { db, PHOTO_EXTS, PHOTO_DIR, DATA_DIR } from './db.ts';
 import * as google from './google.ts';
-import { configure, createAuth, type AuthConfig } from './auth.ts';
+import { configure, createAuth, agentAllowed, bearer, type AuthConfig } from './auth.ts';
 import { backupPath, dailyBackup } from './backups.ts';
 import { routes, readBody, HttpError, notFound } from './http.ts';
 import { PORT, HOST, PUBLIC_URL } from './config.ts';
@@ -90,7 +90,12 @@ async function handle(req: IncomingMessage, res: ServerResponse, url: URL, send:
   if (url.pathname === '/api/logout' && method === 'POST') {
     return send(200, { ok: true }, { 'set-cookie': auth.logout(req) });
   }
-  if (/^\/(api|auth|photos)\//.test(url.pathname)) {
+  // un agent (QG AyLabs) : jeton porteur, seulement les routes de AGENT_ROUTES, sans cookie de session
+  const token = bearer(req);
+  if (token !== null) {
+    if (!auth.agent(token)) throw new HttpError(401, 'Jeton refusé');
+    if (!agentAllowed(method, url.pathname)) throw new HttpError(403, 'Interdit aux agents');
+  } else if (/^\/(api|auth|photos)\//.test(url.pathname)) {
     const session = auth.check(req);
     if (!session.ok) throw new HttpError(401, 'Connexion requise');
     if (session.setCookie) res.setHeader('set-cookie', session.setCookie);

@@ -19,6 +19,9 @@ services:
       PEOPLE_PASSWORD_HASH: ${PEOPLE_PASSWORD_HASH:-}
       # Ou le mot de passe en clair (accepté, avec un avertissement au démarrage).
       PEOPLE_PASSWORD: ${PEOPLE_PASSWORD:-}
+      # Facultatif : empreinte SHA-256 du jeton des agents IA (lecture des proches, ajout et modification
+      # de visites, jamais de suppression). printf %s "$JETON" | shasum -a 256
+      PEOPLE_AGENT_TOKEN_HASH: ${PEOPLE_AGENT_TOKEN_HASH:-}
     volumes:
       - people-data:/app/data
     ports:

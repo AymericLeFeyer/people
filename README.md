@@ -119,6 +119,7 @@ L’image est construite par la CI et publiée sur GHCR. Crée une stack à part
 |---|---|
 | `PEOPLE_PASSWORD_HASH` | Empreinte du mot de passe (recommandé) : `docker run --rm -it ghcr.io/aymericlefeyer/people node server/hash-password.ts` |
 | `PEOPLE_PASSWORD` | Ou le mot de passe en clair (accepté, avec un avertissement) |
+| `PEOPLE_AGENT_TOKEN_HASH` | Facultatif : empreinte SHA-256 du jeton des agents IA (`printf %s "$JETON" \| shasum -a 256`). Avec `Authorization: Bearer <jeton>`, un agent lit les proches, cadeaux et calendrier, ajoute ou modifie une visite ; jamais de suppression ni d’administration |
 | `PUBLIC_URL` | Adresse publique en `https://…` (cookie sécurisé, retour de connexion Google) |
 | `TZ` | Fuseau horaire (défaut `Europe/Paris`) |
 | `WEB_PORT` | Port exposé (défaut `3000`) |
